@@ -80,7 +80,7 @@ def short(text, n=90):
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "…"
 
 
-def submit(text, conversation_id=None, origin="", client_id=None, project_id=None, title=None):
+def submit(text, conversation_id=None, origin="", client_id=None, project_id=None, title=None, run=True):
     """Crea el encargo y responde enseguida. `client_id` evita duplicados si el móvil reintenta."""
     with db.session() as s:
         if client_id and (t := s.get(db.Task, client_id)):
@@ -95,7 +95,8 @@ def submit(text, conversation_id=None, origin="", client_id=None, project_id=Non
         s.flush()
     events.emit("task", t.dict())
     add_message(c.id, "user", text, task_id=t.id)
-    start(t.id)
+    if run:
+        start(t.id)
     return t.dict()
 
 
@@ -140,6 +141,18 @@ def _finish(t, status, text, visual=None, private=False, error=None):
             s.query(db.Message).filter(db.Message.task_id == t.id).update({"private": True})
     if t.conversation_id:
         add_message(t.conversation_id, "assistant", text, visual, private, t.id)
+
+
+def exists(task_id):
+    with db.session() as s:
+        return s.get(db.Task, task_id) is not None
+
+
+def finish_voice(t, status, text, visual, private):
+    """Cierra un turno de voz. Si se interrumpió antes de oírse nada, no deja un mensaje vacío."""
+    if text:
+        return _finish(t, status, text, visual, private)
+    _set(t.id, status=status, finished=db.now())
 
 
 async def _work(t, scope):
@@ -257,7 +270,7 @@ async def _call(t, scope, agent, name, args, *, cloud, allowed):
     return await execute(name, args, agent=agent, allowed=allowed, task_id=t.id, cloud=cloud, approval_id=ap)
 
 
-async def _ask_permission(t, scope, agent, n):
+async def _ask_permission(t, scope, agent, n, opened=None):
     with db.session() as s:
         a = db.Approval(task_id=t.id, tool=n.tool.name, args=n.data.model_dump(mode="json"), args_hash=n.fingerprint, reason=n.reason, level=n.tool.level)
         s.add(a)
@@ -268,6 +281,8 @@ async def _ask_permission(t, scope, agent, n):
     _set(t.id, status="awaiting_approval")
     log(t.id, "Espero permiso: " + n.reason, agent)
     events.emit("approval", a.dict())
+    if opened:
+        opened(a.dict())
     notify.send("JARVIS necesita tu permiso", n.reason, "approval")
     try:
         await asyncio.wait_for(ev.wait(), APPROVAL_SECONDS)

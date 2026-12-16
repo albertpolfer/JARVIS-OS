@@ -108,6 +108,8 @@ fn main() {
                 .min_inner_size(380.0, 560.0)
                 .background_color(tauri::window::Color(3, 9, 18, 255))
                 .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 JarvisDesktop/1.0")
+                // «Hey Jarvis» abre la conversación sin un clic previo: el audio tiene que poder sonar.
+                .additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI")
                 // La ventana solo navega dentro de JARVIS; los enlaces externos se abren en el navegador.
                 .on_navigation(|u| u.scheme() == "tauri" || matches!(u.host_str(), Some("tauri.localhost")) || (u.host_str() == Some("localhost") && u.port() == Some(port())))
                 .on_new_window(|u, _| {

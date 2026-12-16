@@ -17,7 +17,7 @@ if (Test-Path "$Data\jarvis.db") {
 }
 $c = "$Root\.tools\claude\node_modules\@anthropic-ai\claude-code\bin\claude.exe"
 if (Test-Path $c) { Line (Test-Native { & $c auth status }) 'Sesión de Claude' "Ejecuta: & `"$c`" auth login" -Optional } else { Line $false 'Claude Code' 'Ejecuta install.ps1' -Optional }
-Line (Test-Path "$Data\models\piper\*.onnx") 'Voz local' 'Ejecuta install-voice.ps1' -Optional
+Line (Test-Path "$Data\models\supertonic\vocoder.int8.onnx") 'Voz local' 'Ejecuta install-voice.ps1' -Optional
 Line (Test-Path "$Root\app\JARVIS.exe") 'Aplicación de Windows' 'Ejecuta build-desktop.ps1' -Optional
 $ts = "$env:ProgramFiles\Tailscale\tailscale.exe"
 Line ((Test-Path $ts) -and ((cmd /c "`"$ts`" serve status 2>nul") -match "$Port")) 'Acceso desde el iPhone' 'Ejecuta remote-access.ps1' -Optional

@@ -6,8 +6,9 @@ import './index.css'
 import { Core } from './Core'
 import { Home } from './Home'
 import { SettingsView } from './SettingsView'
-import { connect, pair, setNoticeHandler, toast, useStore, wake } from './store'
+import { connect, pair, setCallHandler, setNoticeHandler, toast, useStore, wake } from './store'
 import { Btn, Sheet } from './ui'
+import { called } from './voice'
 import { Agents, Command, Memory, Projects, Systems } from './Views'
 
 const NAV = [
@@ -44,6 +45,7 @@ setNoticeHandler(n => {
   if (document.visibilityState === 'visible') toast(n.title)
   else if ('Notification' in window && Notification.permission === 'granted' && navigator.userAgent.includes('JarvisDesktop')) new Notification(n.title, { body: n.body })
 })
+setCallHandler(called)
 addEventListener('online', wake)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
 if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js')

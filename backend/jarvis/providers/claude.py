@@ -4,6 +4,7 @@
 - Quita del entorno toda variable ANTHROPIC_*/CLAUDE*: una clave de API tendría prioridad y generaría cobros.
 - No usa --bare, que ignora la suscripción, ni modos que salten permisos.
 """
+import asyncio
 import json
 import os
 import re
@@ -99,3 +100,98 @@ def _fail(msg, api_status):
         _status["at"] = 0
         raise ProviderError("Claude Code necesita que vuelvas a iniciar sesión.", "login")
     raise ProviderError(f"Claude no ha podido responder: {msg}")
+
+
+class Live:
+    """Una sesión de Claude Code abierta mientras dura una conversación de voz.
+
+    Usa la entrada en directo del programa oficial (--input-format stream-json), así no hay que arrancarlo en cada frase.
+    Solo tiene búsqueda web y las herramientas de JARVIS; no WebFetch, que permitiría sacar datos hacia una dirección cualquiera.
+    """
+
+    def __init__(self, system, token):
+        self.system, self.token, self.p, self.q, self.reader = system, token, None, None, None
+        self.lock, self.pending = asyncio.Lock(), False
+
+    async def start(self):
+        async with self.lock:
+            if self.p and self.p.returncode is None:
+                return
+            st = await status()
+            if not st["ready"]:
+                raise ProviderError(st["text"], st["state"])
+            cwd = config.DATA / "claude-cwd"
+            cwd.mkdir(exist_ok=True)
+            cfg = cwd / "mcp.json"      # la clave va en un archivo y no en la línea de órdenes, que otros programas pueden ver
+            cfg.write_text(json.dumps({"mcpServers": {"jarvis": {"type": "http", "url": f"http://127.0.0.1:{config.PORT}/mcp", "headers": {"Authorization": f"Bearer {self.token}"}}}}))
+            env = {k: v for k, v in os.environ.items() if k.upper() not in _drop()} | {"MCP_TOOL_TIMEOUT": "1800000", "ENABLE_TOOL_SEARCH": "false"}
+            self.p = await asyncio.create_subprocess_exec(
+                executable(), "-p", "--restricted", "--mcp-config", str(cfg), "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
+                "--permission-prompts", "none", "--permission-mode", "dontAsk", "--model", db.get_setting("voice")["model"],
+                "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
+                "--tools", "WebSearch", "--allowedTools", "WebSearch,mcp__jarvis", "--system-prompt", self.system,
+                cwd=cwd, env=env, limit=2 ** 24, creationflags=proc.NO_WINDOW,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            self.q, self.pending = asyncio.Queue(), False
+            self.reader = asyncio.create_task(self._read(self.p, self.q))
+
+    @staticmethod
+    async def _read(p, q):
+        async for line in p.stdout:
+            try:
+                q.put_nowait(json.loads(line))
+            except ValueError:
+                pass
+        q.put_nowait(None)
+
+    def _send(self, obj):
+        self.p.stdin.write((json.dumps(obj) + "\n").encode())
+
+    async def _settle(self):
+        """Tras una interrupción, espera a que Claude cierre el turno anterior. Si no lo hace, se empieza de nuevo."""
+        if not self.pending:
+            return
+        try:
+            async with asyncio.timeout(4):
+                while (d := await self.q.get()) is not None and d.get("type") != "result":
+                    pass
+            self.pending = False
+        except TimeoutError:
+            await self.close()
+
+    async def ask(self, text):
+        """Genera ('text', trozo) y ('tool', nombre) según llegan."""
+        if self.p:
+            await self._settle()
+        await self.start()
+        self._send({"type": "user", "message": {"role": "user", "content": text}})
+        await self.p.stdin.drain()
+        self.pending = True
+        try:
+            while True:
+                d = await asyncio.wait_for(self.q.get(), 1900)
+                if d is None:
+                    self.pending = False
+                    raise ProviderError("Se ha cortado la conexión con Claude. ¿Lo repites?")
+                if d["type"] == "stream_event" and not d.get("parent_tool_use_id"):
+                    e = d["event"]
+                    if e["type"] == "content_block_delta" and e["delta"].get("type") == "text_delta":
+                        yield "text", e["delta"]["text"]
+                    elif e["type"] == "content_block_start" and e["content_block"]["type"] in ("tool_use", "server_tool_use"):
+                        yield "tool", e["content_block"]["name"]
+                elif d["type"] == "result":
+                    self.pending = False
+                    if d.get("is_error"):
+                        _fail(str(d.get("result") or "")[:300], d.get("api_error_status"))
+                    return
+        finally:
+            if self.pending and self.p and self.p.returncode is None:       # Albert ha interrumpido
+                self._send({"type": "control_request", "request_id": os.urandom(6).hex(), "request": {"subtype": "interrupt"}})
+
+    async def close(self):
+        p, self.p, self.pending = self.p, None, False
+        if self.reader:
+            self.reader.cancel()
+        if p and p.returncode is None:
+            await asyncio.to_thread(proc.kill_tree, p.pid)
+        (config.DATA / "claude-cwd" / "mcp.json").unlink(missing_ok=True)

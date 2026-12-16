@@ -12,17 +12,17 @@ A 16/12/2026. Probado en un portátil con Windows 11 y 16 GB de RAM, no en el PC
 - Memoria, tareas, proyectos, recordatorios, avisos dentro de la app y sincronización entre dispositivos.
 - Las siete pantallas en ordenador y en tamaño de iPhone, con Edge.
 - Modo sin conexión: se ve lo último y los mensajes se envían solos al volver.
-- Voz a texto y texto a voz, en local.
+- Conversación de voz continua: transcripción en directo, respuesta en unos 2 segundos, interrupciones, permisos de palabra, búsqueda en internet, consultas al PC y encargos en segundo plano. Probada con voz sintética, Claude real y dentro de la app de Windows.
 - App de Windows: arranca el servicio, se vincula sola y se queda en la bandeja.
 
 ## Funciona, pero falta probarlo del todo
 
-- **«Hey Jarvis»:** el ciclo completo funciona con audio simulado. Falta con un micrófono y tu voz.
+- **Voz con un micrófono real:** falta probar tu voz, el ruido de la sala y el eco de los altavoces, también con «Hey Jarvis».
 - **iPhone:** probado con Edge imitando un iPhone. Falta un iPhone real con Safari.
 - **Avisos con la app cerrada:** programados, sin probar el envío a un dispositivo real.
 - **Docker:** probado sin Docker en marcha. Falta con contenedores.
 - **Límite de uso de Claude:** probado con un límite simulado.
-- **PC de casa:** la voz usa el procesador, no la GTX 1660 Ti.
+- **PC de casa:** sin instalar todavía. La voz usa el procesador, no la GTX 1660 Ti.
 
 ## Espera algo tuyo
 

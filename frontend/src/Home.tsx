@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { CornerDownLeft, Mic, Plus, Square, Trash2, Volume2 } from 'lucide-react'
+import { AudioLines, CornerDownLeft, PhoneOff, Plus, Square, Trash2, Volume2 } from 'lucide-react'
 import { Core, type Mood } from './Core'
 import { act, api, ask, BUSY, decide, get, openConversation, set, toast, unqueue, useStore, type Approval } from './store'
 import { ago, Btn, Danger, Rich, Show, STATUS, WHERE } from './ui'
-import { cancel, finish, hush, record, speak, unlock, useVoice } from './voice'
+import { follow, hush, quiet, speak, start, stop, unlock, useVoice } from './voice'
 
 export function Permit({ a }: { a: Approval }) {
   const [busy, setBusy] = useState(false), online = useStore(s => s.link === 'online')
@@ -15,17 +15,20 @@ export function Permit({ a }: { a: Approval }) {
 
 export function Home() {
   const s = useStore(x => x), v = useVoice(), [typing, setTyping] = useState(false)
-  const busy = s.tasks.filter(t => BUSY.includes(t.status)), wake = s.voice?.state
-  const mood: Mood = s.link !== 'online' ? 'offline' : v === 'recording' || wake === 'listening' ? 'listening' : v === 'speaking' || wake === 'speaking' ? 'speaking' : s.approvals.length ? 'approval' : busy.length || v === 'transcribing' || wake === 'thinking' ? 'thinking' : 'idle'
-  const line = { offline: s.link === 'loading' ? 'Conectando con tu PC' : 'Tu PC no está disponible', listening: 'Te escucho', speaking: 'Hablando', approval: 'Necesito tu permiso', thinking: busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello', idle: 'A tu disposición, Albert' }[mood]
+  const busy = s.tasks.filter(t => BUSY.includes(t.status)), on = v.phase !== 'idle' && !(v.phase === 'speaking' && !v.you && !v.jarvis)
+  const mood: Mood = s.link !== 'online' ? 'offline' : v.phase === 'speaking' ? 'speaking' : s.approvals.length ? 'approval' : v.phase === 'listening' ? 'listening' : busy.length || v.phase === 'thinking' || v.phase === 'connecting' ? 'thinking' : 'idle'
+  const line = { offline: s.link === 'loading' ? 'Conectando con tu PC' : 'Tu PC no está disponible', listening: 'Te escucho', speaking: 'Hablando', approval: 'Necesito tu permiso', thinking: v.phase === 'connecting' ? v.doing || 'Un segundo' : v.phase === 'thinking' ? v.doing || 'Pensando' : busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello', idle: 'A tu disposición, Albert' }[mood]
   const next = s.todos.filter(t => !t.done && t.due).sort((a, b) => a.due!.localeCompare(b.due!))[0]
   const m = s.metrics
-  return <div className={`home ${typing ? 'typing' : ''}`}>
+  const mine = busy.find(t => t.origin === 'Voz')?.conversation_id
+  useEffect(() => { if (mine) follow(mine) }, [mine])
+  return <div className={`home ${typing && !on ? 'typing' : ''} ${on ? 'talking' : ''}`}>
     <div className="home-h"><h1 aria-live="polite">{line}</h1></div>
     <Core mood={mood} label={m ? `${line}. CPU ${Math.round(m.cpu)} %, RAM ${Math.round(m.ram)} %, disco ${Math.round(m.disk)} %.` : line} />
     <div className="home-f">
       {s.approvals.map(a => <Permit key={a.id} a={a} />)}
-      {!s.approvals.length && <div className="idle-only">
+      {on && <div className="said"><p className={v.partial ? 'you soft' : 'you'}>{v.you || 'Habla cuando quieras. Puedes interrumpirme.'}</p>{v.jarvis && <p className="he">{v.jarvis}</p>}{v.visual && <Show v={v.visual} />}</div>}
+      {!s.approvals.length && !on && <div className="idle-only">
         {busy[0] ? <a className="row" href="#centro" style={{ textDecoration: 'none', color: 'inherit' }}><span>{busy[0].title}<small>{s.logs[busy[0].id]?.at(-1)?.text ?? STATUS[busy[0].status]}</small></span><span className="tag go">{WHERE[busy[0].execution]}</span></a> : null}
         {next ? <a className="row" href="#centro" style={{ textDecoration: 'none', color: 'inherit' }}><span>{next.title}<small>Tu próxima tarea</small></span><span className="tag">{next.due!.split('-').reverse().slice(0, 2).join('/')}</span></a> : null}
         <div className="row"><span>{s.claude?.text ?? 'Comprobando Claude'}<small>{s.node ? `${s.node.name}, ${s.node.os}` : ''}</small></span></div>
@@ -53,14 +56,9 @@ function Talk({ onTyping }: { onTyping: (v: boolean) => void }) {
     try { const id = await ask(t.trim()); wait.current = read && s.voice?.tts ? id : null; if (!id) toast('Guardado. Se enviará cuando tu PC esté disponible.') }
     catch (e) { setText(t); toast(e instanceof Error ? e.message : 'No se ha enviado.') }
   }
-  const mic = async () => {
-    try {
-      if (v === 'recording') { const t = await finish(); if (t) await send(t, true); else toast('No he oído nada. Inténtalo otra vez.') }
-      else await record()
-    } catch (e) { cancel(); toast(e instanceof Error ? e.message : 'No he podido escuchar.') }
-  }
-  useEffect(() => {   // Ctrl+Espacio: pulsar para hablar
-    const k = (e: KeyboardEvent) => { if (e.ctrlKey && e.code === 'Space' && !e.repeat) { e.preventDefault(); void mic() } }
+  const on = v.phase !== 'idle' && !!s.voice, mic = () => v.phase === 'idle' ? void start().catch(e => toast(e instanceof Error ? e.message : 'No he podido abrir el micrófono.')) : stop()
+  useEffect(() => {   // Ctrl+Espacio: empezar o terminar la conversación
+    const k = (e: KeyboardEvent) => { if (e.ctrlKey && e.code === 'Space' && !e.repeat) { e.preventDefault(); mic() } }
     addEventListener('keydown', k); return () => removeEventListener('keydown', k)
   })
   return <section className="talk" aria-label="Conversación">
@@ -78,10 +76,10 @@ function Talk({ onTyping }: { onTyping: (v: boolean) => void }) {
       <div ref={end} />
     </div>
     <form className="ask" onSubmit={e => { e.preventDefault(); void send(text) }}>
-      <textarea ref={box} rows={1} value={text} aria-label="Mensaje para JARVIS" placeholder={v === 'recording' ? 'Te escucho…' : v === 'transcribing' ? 'Escribiendo lo que has dicho…' : 'Habla con JARVIS'} onFocus={() => onTyping(true)} onBlur={() => setTimeout(() => onTyping(false), 150)}
+      <textarea ref={box} rows={1} value={text} aria-label="Mensaje para JARVIS" placeholder="Escribe a JARVIS" onFocus={() => onTyping(true)} onBlur={() => setTimeout(() => onTyping(false), 150)}
         onChange={e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 2 + 'px' }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text) } }} />
-      {v === 'speaking' || s.voice?.state === 'speaking' ? <Btn aria-label="Callar" title="Callar" onClick={() => { hush(); if (s.voice?.state === 'speaking') void act(api('/voice/wake/hush', 'POST')) }}><Square size={18} /></Btn>
-        : s.voice?.stt && <Btn className={v === 'recording' ? 'on' : ''} disabled={v === 'transcribing' || s.link !== 'online'} aria-label={v === 'recording' ? 'Terminar y enviar' : 'Hablar'} title="Hablar (Ctrl+Espacio)" onClick={mic}><Mic size={20} /></Btn>}
+      {v.phase === 'speaking' && <Btn aria-label="Callar" title="Callar" onClick={() => { quiet(); hush() }}><Square size={18} /></Btn>}
+      {s.voice?.stt && s.voice.tts && <Btn className={on ? 'on' : ''} disabled={s.link !== 'online'} aria-label={on ? 'Terminar la conversación' : 'Conversar'} title={`${on ? 'Terminar' : 'Conversar'} (Ctrl+Espacio)`} onClick={mic}>{on ? <PhoneOff size={20} /> : <><AudioLines size={20} /><span className="word">Conversar</span></>}</Btn>}
       <Btn kind="main" type="submit" aria-label="Enviar" disabled={!text.trim()}><CornerDownLeft size={20} /></Btn>
     </form>
   </section>

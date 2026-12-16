@@ -21,10 +21,10 @@ export interface Device { id: string; name: string; kind: string; last_seen: str
 export interface ToolInfo { name: string; description: string; level: string; private?: boolean; execution?: string }
 export interface Agent { id: string; name: string; role: string; instructions: string; tools: ToolInfo[]; runs: number; last: string | null }
 export interface Metrics { cpu: number; ram: number; ram_used: number; ram_total: number; disk: number; disks: { device: string; total: number; free: number; pct: number }[]; battery: number | null; plugged: boolean | null; uptime: number }
-export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; error: string; voices: string[]; models: string[] }
+export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; error: string; voices: { id: string; name: string }[]; called: boolean }
 export interface Settings {
   roots: string[]; hosts: string[]; apps: Record<string, string>; auto_supervised: string[]; cloud_private: boolean; claude_enabled: boolean; claude_model: string
-  retention_days: number; voice: { reply: boolean; voice: string; speed: number; stt: string; input: number | null; output?: number | null; wake_threshold: number }
+  retention_days: number; voice: { reply: boolean; voice: string; speed: number; model: string; input: number | null; wake_threshold: number }
   guardian: { enabled: boolean; disk_free_pct: number; ram_pct: number }; azure: { tenant?: string }; reduced_glow: boolean; tools: ToolInfo[]
 }
 type Link = 'loading' | 'unpaired' | 'online' | 'offline'
@@ -99,6 +99,8 @@ function forget() {
 
 let sock: WebSocket | null = null, retry = 0, timer = 0, beat = 0
 let onNotice: (n: Notice) => void = () => {}
+let onCall: () => void = () => {}
+export const setCallHandler = (f: () => void) => { onCall = f }
 export const setNoticeHandler = (f: (n: Notice) => void) => { onNotice = f }
 
 export async function connect() {
@@ -109,6 +111,7 @@ export async function connect() {
     const current = state.current && s.conversations?.some(c => c.id === state.current) ? state.current : s.conversations?.[0]?.id ?? null
     set({ ...s, current })
     if (current) void openConversation(current)
+    if (s.voice?.called) setTimeout(onCall, 300)
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return
     return again()
@@ -155,6 +158,7 @@ function apply({ type, seq, data }: Ev) {
     case 'notifications.read': p.notifications = s.notifications.map(n => ({ ...n, read: true })); break
     case 'memory': case 'memory.deleted': p.memoryRev = s.memoryRev + 1; break
     case 'tool': p.agents = s.agents.map(a => a.id === data.agent ? { ...a, runs: a.runs + 1, last: new Date().toISOString() } : a); break
+    case 'voice.wake': onCall(); break
     case 'voice': p.voice = s.voice && { ...s.voice, ...data }; break
     case 'settings': p.settings = data; break
     case 'device': case 'device.revoked': void api<State>('/state').then(x => set({ devices: x.devices })).catch(() => {}); break

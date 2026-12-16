@@ -58,11 +58,21 @@ Para hablar con un agente concreto: `@research`, `@developer`, `@systems`, `@per
 El permiso vale una vez, para ese contenido exacto, y caduca a los 30 minutos.
 JARVIS solo ve las carpetas que añadas en Ajustes > Carpetas autorizadas, y nunca archivos que parezcan guardar claves.
 
-## Voz
+## Conversar
 
-- **Botón del micrófono:** pulsa, habla y pulsa otra vez. Funciona en el PC y en el iPhone.
-- **«Hey Jarvis»:** se activa en Ajustes y deja abierto el micrófono del PC. Se apaga al reiniciar. El audio no se guarda.
-- Para interrumpirle: «Callar», o vuelve a decir «Hey Jarvis».
+Pulsa **Conversar** (o Ctrl+Espacio) y habla con normalidad. No hay que pulsar nada más: JARVIS sabe cuándo terminas una frase.
+
+- **Interrúmpele** cuando quieras. Baja la voz en cuanto empiezas y se calla al entenderte. «Para» o «espera» lo callan sin más.
+- **Internet y tu PC:** pregúntale por el tiempo, noticias, un archivo, qué gasta memoria… Busca él y te lo cuenta.
+- **Permisos de palabra:** si pregunta «¿Lo hago?», contesta «sí, adelante» o «no». Lo más delicado se confirma solo en la pantalla.
+- **Tus archivos:** la primera vez de cada conversación te pide permiso para que Claude los lea. Antes, añade tus carpetas en Ajustes.
+- **Trabajos largos:** «encarga una comparativa de…». Sigue en segundo plano mientras habláis y te avisa al acabar.
+- **Para terminar:** «adiós, Jarvis», el botón, o 90 segundos de silencio. Entonces se cierra el micrófono.
+
+**«Hey Jarvis»:** actívalo en Ajustes > Voz y deja abierto el micrófono del PC. Abre la conversación aunque la ventana esté en la bandeja. Se apaga al reiniciar.
+
+En Ajustes > Voz hay diez voces, cinco de hombre y cinco de mujer, y la velocidad.
+Tu voz se procesa en el PC y no se guarda; a Claude solo le llega el texto. Conversar gasta tu plan igual que escribir.
 
 ## iPhone
 

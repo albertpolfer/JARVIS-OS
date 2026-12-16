@@ -4,15 +4,16 @@ import contextlib
 import platform
 import re
 import socket
+import threading
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from . import __version__, auth, config, db, events, memory, notify, orchestrator, scheduler, tools, voice
+from . import __version__, auth, config, db, events, live, memory, notify, orchestrator, scheduler, tools, voice
 from .agents import AGENTS
 from .providers import claude
 from .tools import files, system
@@ -35,7 +36,7 @@ async def lifespan(app):
         db.init()
     loop = asyncio.get_running_loop()
     events.bind(loop)
-    voice.bind(loop)
+    threading.Thread(target=voice.warm, daemon=True, name="warm").start()
     orchestrator.bind()
     scheduler.start()
     orchestrator.recover()
@@ -239,6 +240,35 @@ async def ws(sock: WebSocket):
         events.unsubscribe(q)
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):
             await sock.close()
+
+
+@app.websocket("/ws/voice")
+async def ws_voice(sock: WebSocket):
+    host, origin = sock.headers.get("host"), sock.headers.get("origin")
+    d = auth.device_for(sock.cookies.get(auth.COOKIE))
+    await sock.accept()
+    if not auth.host_allowed(host) or not origin or not auth.origin_ok(origin, host) or not d:
+        await sock.close(4401)
+        return
+    if not voice.status()["stt"] or not voice.status()["tts"]:
+        await sock.send_json({"type": "end", "text": "Falta instalar la voz. Ejecuta scripts\\install-voice.ps1."})
+        await sock.close()
+        return
+    with contextlib.suppress(WebSocketDisconnect, RuntimeError, ValueError):
+        cid = (await asyncio.wait_for(sock.receive_json(), 10)).get("conversation_id")
+        await live.Talk(sock, d, cid if isinstance(cid, str) else None).run()
+
+
+@app.post("/mcp")
+async def mcp(request: Request):
+    """Solo para el Claude Code que JARVIS tiene abierto: clave de un solo uso por conversación y solo desde este PC."""
+    if not auth.is_local_host(request.headers.get("host")) or request.headers.get("origin"):
+        raise HTTPException(403, "No autorizado.")
+    try:
+        r = await live.mcp(request.headers.get("authorization", "").removeprefix("Bearer ").strip(), await request.json())
+    except (PermissionError, ValueError, TypeError) as e:
+        raise HTTPException(401, "No autorizado.") from e
+    return JSONResponse(r) if r is not None else Response(status_code=202)
 
 
 # --- Conversación y encargos ----------------------------------------------------
@@ -510,13 +540,12 @@ def _settings():
     return s
 
 
-class VoiceCfg(In):
+class VoiceCfg(BaseModel):
     reply: bool = False
-    voice: str = Field("es_ES-davefx-medium", pattern=r"^[\w-]{3,60}$")
+    voice: str = Field("supertonic-8", pattern=r"^[\w-]{3,60}$")
+    model: Literal["haiku", "sonnet", "opus"] = "sonnet"
     speed: float = Field(1.0, ge=0.5, le=2)
-    stt: Literal["tiny", "base", "small", "medium"] = "small"
     input: int | None = None
-    output: int | None = None
     wake_threshold: float = Field(0.5, ge=0.1, le=0.95)
 
 
@@ -576,14 +605,6 @@ async def voice_info(_=D):
     return {**voice.status(), "devices": await asyncio.to_thread(voice.devices)}
 
 
-@app.post("/api/voice/transcribe")
-async def voice_in(audio: UploadFile, _=D):
-    try:
-        return {"text": await asyncio.to_thread(voice.transcribe, await audio.read())}
-    except voice.VoiceError as e:
-        raise HTTPException(409, str(e)) from e
-
-
 class Say(In):
     text: str = Field(min_length=1, max_length=6000)
 
@@ -597,14 +618,12 @@ async def voice_out(b: Say, _=D):
 
 
 @app.post("/api/voice/wake/{action}")
-async def voice_wake(action: Literal["on", "off", "hush"], _=D):
+async def voice_wake(action: Literal["on", "off"], _=D):
     try:
         if action == "on":
             voice.start_wake()
-        elif action == "off":
-            await asyncio.to_thread(voice.stop_wake)
         else:
-            voice.stop_speaking()
+            await asyncio.to_thread(voice.stop_wake)
     except voice.VoiceError as e:
         raise HTTPException(409, str(e)) from e
     return {"ok": True}

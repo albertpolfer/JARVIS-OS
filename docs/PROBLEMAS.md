@@ -12,9 +12,10 @@ Empieza siempre por `scripts\health-check.ps1`: dice qué falla y con qué se ar
 | «Has llegado al límite de uso» | Espera a que se renueve tu plan. Lo local sigue funcionando. Elegir Haiku en Ajustes gasta menos |
 | «Claude Code usa una clave de API» | JARVIS no la usa para no generar cobros. Cierra esa sesión y entra con tu cuenta de claude.ai |
 | «Ruta fuera de las carpetas autorizadas» | Añádela en Ajustes > Carpetas autorizadas |
-| No te oye | Revisa Configuración de Windows > Privacidad > Micrófono y elige el micrófono en Ajustes |
+| No te oye | Acepta el permiso de micrófono de la ventana y revisa Configuración de Windows > Privacidad > Micrófono |
+| Se interrumpe solo | El altavoz entra por el micrófono: usa auriculares o baja el volumen |
 | «Hey Jarvis» no salta | Dilo a la inglesa: «jei yárvis» con una pausa después. Si hace falta, sube la sensibilidad en Ajustes > Voz |
-| Tarda en entenderte | Usa el modelo `base`: `install-voice.ps1 -Stt base` y elige «Básica» en Ajustes > Voz |
+| Responde lento | Cierra programas si la RAM supera el 90 %. Elige Sonnet en Ajustes > Voz |
 | El iPhone no conecta | Comprueba que Tailscale está activo en los dos, que el PC no está suspendido y repite `remote-access.ps1` |
 | El iPhone no deja usar el micrófono | Entra por `https://`, y revisa Ajustes de iOS > Apps > Safari > Micrófono |
 | No llegan avisos al iPhone | Abre JARVIS desde el icono de la pantalla de inicio y actívalos en Ajustes |

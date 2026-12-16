@@ -1,69 +1,124 @@
-/** Pulsar para hablar y escuchar la respuesta. El audio va al PC y se procesa allí. */
+/** Conversación de voz: micrófono siempre abierto mientras dura, respuesta frase a frase y posibilidad de interrumpir. Todo el audio se procesa en el PC. */
 import { useSyncExternalStore } from 'react'
-import { api } from './store'
+import { api, get, openConversation, set as setStore, toast, type Visual } from './store'
 
-type Mode = 'idle' | 'recording' | 'transcribing' | 'speaking'
-let mode: Mode = 'idle'
+export type Phase = 'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'approval'
+export interface Live { phase: Phase; you: string; partial: boolean; jarvis: string; doing: string; visual: Visual | null }
+const none: Live = { phase: 'idle', you: '', partial: false, jarvis: '', doing: '', visual: null }
+let live = none
 const subs = new Set<() => void>()
-const set = (m: Mode) => { mode = m; subs.forEach(f => f()) }
-export const useVoice = () => useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f) }, () => mode)
+const put = (p: Partial<Live>) => { live = { ...live, ...p }; subs.forEach(f => f()) }
+export const useVoice = () => useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f) }, () => live)
 /** Nivel 0-1 del micrófono o del altavoz; lo lee el núcleo en cada fotograma. */
 export const level = { value: 0 }
 
-let ctx: AudioContext | null = null, rec: MediaRecorder | null = null, source: AudioBufferSourceNode | null = null, raf = 0, turn = 0
+let ctx: AudioContext | null = null, out: GainNode | null = null, raf = 0
+let ws: WebSocket | null = null, stream: MediaStream | null = null, nodes: AudioNode[] = [], lock: { release(): Promise<void> } | null = null
+let playing = new Set<AudioBufferSourceNode>(), at = 0, gen = 0, chain = Promise.resolve()
 
-function meter(node: AudioNode) {
-  const an = ctx!.createAnalyser(); an.fftSize = 512; node.connect(an)
-  const buf = new Uint8Array(an.fftSize)
-  const tick = () => {
-    an.getByteTimeDomainData(buf)
-    let s = 0; for (const v of buf) s += (v - 128) ** 2
-    level.value = level.value * 0.6 + Math.min(1, Math.sqrt(s / buf.length) / 34) * 0.4
-    raf = requestAnimationFrame(tick)
-  }
+/** iOS solo deja sonar audio si el contexto se abre dentro de un toque. */
+export function unlock() {
+  if (!ctx) { ctx = new AudioContext(); out = ctx.createGain(); out.connect(ctx.destination) }
+  if (ctx.state !== 'running') void ctx.resume()
+}
+function meter(mic?: AudioNode) {
+  const mk = (n: AudioNode) => { const a = ctx!.createAnalyser(); a.fftSize = 512; n.connect(a); return a }
+  const a = mk(out!), b = mic && mk(mic), buf = new Uint8Array(512)
+  const read = (n: AnalyserNode) => { n.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) ** 2; return Math.sqrt(s / buf.length) / 34 }
+  const tick = () => { level.value = level.value * 0.6 + Math.min(1, Math.max(read(a), b && live.phase !== 'speaking' ? read(b) * 1.6 : 0)) * 0.4; raf = requestAnimationFrame(tick) }
   cancelAnimationFrame(raf); tick()
 }
-const quiet = () => { cancelAnimationFrame(raf); level.value = 0 }
-/** iOS solo deja sonar audio si el contexto se abre dentro de un toque. */
-export function unlock() { ctx ??= new AudioContext(); if (ctx.state !== 'running') void ctx.resume() }
-
-export async function record(): Promise<void> {
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error('Este navegador no deja usar el micrófono. Abre JARVIS con su dirección https.')
-  unlock(); hush()
-  let stream: MediaStream
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }) }
-  catch { throw new Error('El micrófono no tiene permiso. Actívalo en los ajustes del navegador.') }
-  const chunks: Blob[] = []
-  rec = new MediaRecorder(stream); rec.ondataavailable = e => chunks.push(e.data)
-  const node = ctx!.createMediaStreamSource(stream); meter(node)
-  rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); node.disconnect(); quiet() }
-  ;(rec as MediaRecorder & { chunks?: Blob[] }).chunks = chunks
-  rec.start(); set('recording')
+function silence() { out?.gain.setTargetAtTime(1, ctx!.currentTime + 0.05, 0.02); for (const s of playing) { s.onended = null; try { s.stop() } catch { /* ya había terminado */ } } playing = new Set(); at = 0 }
+/** Encola un audio justo detrás del anterior, sin huecos. */
+function play(buf: AudioBuffer, started: () => void, drained: () => void) {
+  const s = ctx!.createBufferSource(); s.buffer = buf; s.connect(out!)
+  const t = Math.max(ctx!.currentTime + 0.02, at); at = t + buf.duration
+  playing.add(s)
+  setTimeout(() => { if (playing.has(s)) started() }, (t - ctx!.currentTime) * 1000)
+  s.onended = () => { playing.delete(s); if (!playing.size) drained() }
+  s.start(t)
 }
-export async function finish(): Promise<string> {
-  const r = rec as (MediaRecorder & { chunks?: Blob[] }) | null
-  if (!r || r.state === 'inactive') return ''
-  set('transcribing')
+
+// --- Conversación ---------------------------------------------------------------------
+
+const tell = (o: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(o)) }
+
+export async function start() {
+  if (live.phase !== 'idle') return
+  unlock(); hush(); put({ ...none, phase: 'connecting' })
   try {
-    await new Promise<void>(done => { r.addEventListener('stop', () => done(), { once: true }); r.stop() })
-    const f = new FormData(); f.append('audio', new Blob(r.chunks, { type: r.mimeType }), 'voz')
-    return (await api<{ text: string }>('/voice/transcribe', 'POST', f)).text
-  } finally { rec = null; set('idle') }
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Este navegador no deja usar el micrófono. Abre JARVIS con su dirección https.')
+    const ask = setTimeout(() => put({ doing: 'Permite el micrófono' }), 1500)
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
+      .catch(() => { throw new Error('El micrófono no tiene permiso. Actívalo para JARVIS y vuelve a probar.') }).finally(() => clearTimeout(ask))
+    put({ doing: '' })
+    await ctx!.audioWorklet.addModule('/mic-worklet.js')
+    const src = ctx!.createMediaStreamSource(stream), mic = new AudioWorkletNode(ctx!, 'mic', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' })
+    src.connect(mic); nodes = [src, mic]; meter(src)
+    const w = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/voice`)
+    w.binaryType = 'arraybuffer'; gen = 0
+    // Lo que se diga mientras se conecta no se pierde: se guardan hasta 8 segundos.
+    let early: ArrayBuffer[] = []
+    mic.port.onmessage = e => { if (w.readyState === 1 && !early.length) w.send(e.data as ArrayBuffer); else if (early.length < 100) early.push(e.data as ArrayBuffer) }
+    let head: { text: string; gen: number; n: number } | null = null
+    w.onopen = () => { w.send(JSON.stringify({ conversation_id: get().current })); early.forEach(x => w.send(x)); early = []; mic.port.onmessage = e => { if (w.readyState === 1) w.send(e.data as ArrayBuffer) } }
+    w.onmessage = e => {
+      if (typeof e.data !== 'string') {
+        const h = head!
+        // En cadena, para que las frases suenen en orden aunque una se descodifique antes.
+        chain = chain.then(async () => {
+          const buf = await ctx!.decodeAudioData(e.data as ArrayBuffer)
+          if (h.gen !== gen || w !== ws) return
+          play(buf, () => { tell({ type: 'started', gen: h.gen }); put({ jarvis: `${live.jarvis} ${h.text}`.trim(), doing: '' }) }, () => tell({ type: 'drained', n: h.n }))
+        }).catch(() => {})
+        return
+      }
+      const m = JSON.parse(e.data)
+      if (m.type === 'say') head = m
+      else if (m.type === 'state') put({ phase: m.value })
+      else if (m.type === 'partial') put({ you: m.text, partial: true })
+      else if (m.type === 'user') put({ you: m.text, partial: false, jarvis: '', doing: '', visual: null })
+      else if (m.type === 'doing') put({ doing: m.text })
+      else if (m.type === 'visual') put({ visual: m.data })
+      else if (m.type === 'duck') out!.gain.setTargetAtTime(m.on ? 0.12 : 1, ctx!.currentTime, 0.03)
+      else if (m.type === 'stop') { gen = m.gen; silence() }
+      else if (m.type === 'error') toast(m.text)
+      else if (m.type === 'end' && m.text) toast(m.text)
+    }
+    w.onclose = () => { if (ws === w) stop() }
+    lock = await (navigator as Navigator & { wakeLock?: { request(k: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen').catch(() => null) ?? null
+  } catch (e) { stop(); throw e }
 }
-export function cancel() { if (rec && rec.state !== 'inactive') rec.stop(); rec = null; set('idle') }
+export function stop() {
+  const w = ws; ws = null; w?.close()
+  stream?.getTracks().forEach(t => t.stop()); stream = null
+  nodes.forEach(n => n.disconnect()); nodes = []
+  silence(); cancelAnimationFrame(raf); level.value = 0; void lock?.release(); lock = null
+  put(none)
+}
+/** Calla la respuesta en curso sin colgar. */
+export const quiet = () => { silence(); tell({ type: 'hush' }) }
 
+// --- Leer un mensaje suelto -------------------------------------------------------------
+
+let reading = 0
 export async function speak(text: string) {
+  if (live.phase !== 'idle' && live.phase !== 'speaking') return
   unlock(); hush()
-  const mine = ++turn
-  const wav = await api<Blob>('/voice/speak', 'POST', { text: text.slice(0, 6000) })
-  const buf = await ctx!.decodeAudioData(await wav.arrayBuffer())
-  if (mine !== turn || mode === 'recording') return
-  source = ctx!.createBufferSource(); source.buffer = buf; source.connect(ctx!.destination); meter(source)
-  source.onended = () => { if (mine === turn) { quiet(); source = null; set('idle') } }
-  set('speaking'); source.start()
+  const mine = ++reading, wav = await api<Blob>('/voice/speak', 'POST', { text: text.slice(0, 6000) }), buf = await ctx!.decodeAudioData(await wav.arrayBuffer())
+  if (mine !== reading || ws) return
+  meter(); put({ phase: 'speaking' })
+  play(buf, () => {}, hush)
 }
 export function hush() {
-  turn++
-  if (source) { try { source.stop() } catch { /* ya había terminado */ } source = null; quiet() }
-  if (mode === 'speaking') set('idle')
+  reading++
+  if (!ws && live.phase === 'speaking') { silence(); cancelAnimationFrame(raf); level.value = 0; put({ phase: 'idle' }) }
 }
+
+/** «Hey Jarvis»: solo abre la conversación la ventana del propio PC. */
+export function called() {
+  if (!navigator.userAgent.includes('JarvisDesktop') || live.phase !== 'idle') return
+  location.hash = 'inicio'
+  void start().catch(e => toast((e as Error).message))
+}
+export const follow = (id: string) => { if (ws && get().current !== id) { setStore({ current: id }); void openConversation(id) } }

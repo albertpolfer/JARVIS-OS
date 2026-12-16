@@ -13,7 +13,7 @@ flowchart LR
     R[Intenciones locales]
     T[Herramientas<br>permiso + auditoría]
     B[(SQLite + FTS5<br>Markdown)]
-    V[Voz local<br>Whisper, Piper, openWakeWord]
+    V[Conversación de voz<br>Zipformer, Silero, Supertonic]
     S[Programador<br>y vigilancia]
   end
   C[Claude Code<br>con tu plan]
@@ -24,6 +24,8 @@ flowchart LR
   O -- un paso cada vez --> C
   O --> T
   V --> O
+  V -- sesión abierta --> C
+  C -- /mcp --> V
   S --> O
 ```
 
@@ -38,6 +40,17 @@ flowchart LR
 Estados de un encargo: `pending`, `planning`, `running`, `awaiting_approval`, `completed`, `failed`, `cancelled`.
 Máximo: 8 pasos, 15 minutos (sin contar la espera de permiso) y 3 encargos a la vez. Tras un reinicio, lo que quedó a medias se marca como fallido; no se repite.
 
+## Recorrido de una conversación de voz
+
+1. El dispositivo envía el micrófono a `/ws/voice` en trozos de 80 ms, con cancelación de eco.
+2. `voice.Ear` detecta la voz y transcribe mientras se habla. Con 0,4 s de silencio cierra la frase; si queda a medias, espera hasta 1,3 s.
+3. `live.Talk` responde en local si puede. Si no, pregunta a una sesión de Claude Code que sigue abierta toda la charla (`--input-format stream-json`).
+4. Cada frase se sintetiza y se envía en cuanto está completa, sin esperar al resto.
+5. Si Albert habla encima, baja el volumen, se para el audio y se interrumpe a Claude, que recibe hasta dónde se le oyó.
+
+Claude usa las herramientas del PC por `/mcp`. Esa puerta exige una clave nueva en cada conversación, rechaza navegadores y pasa por `tools.execute`.
+En voz Claude tiene búsqueda web, pero no puede abrir direcciones arbitrarias: así un texto malicioso no puede sacar datos privados por una URL.
+
 ## Módulos
 
 | Archivo en `backend/jarvis` | Qué hace |
@@ -47,7 +60,8 @@ Máximo: 8 pasos, 15 minutos (sin contar la espera de permiso) y 3 encargos a la
 | `providers/claude.py` | Única conexión con Claude. Otro modelo se añade con `status()` y `ask()` |
 | `tools/` | Herramientas. Una nueva es una función con `@tool` y un esquema Pydantic |
 | `memory.py`, `db.py`, `events.py` | Memoria, datos y sincronización |
-| `scheduler.py`, `notify.py`, `voice.py` | Programación, avisos y voz |
+| `live.py`, `voice.py` | Conversación, oído, habla y «Hey Jarvis» |
+| `scheduler.py`, `notify.py` | Programación y avisos |
 
 Los agentes no son procesos: cada uno es un papel con instrucciones y una lista cerrada de herramientas.
 

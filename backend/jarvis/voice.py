@@ -1,29 +1,32 @@
-"""Voz en local: faster-whisper entiende, Piper habla y openWakeWord espera «Hey Jarvis».
+"""Voz en local: oído en directo (Zipformer), detector de voz (Silero), habla (Supertonic) y «Hey Jarvis».
 
-El audio se procesa en memoria y no se guarda. La escucha continua empieza siempre apagada
-y solo la activa Albert; al reiniciar JARVIS vuelve a estar apagada.
+El audio se procesa en memoria y no se guarda. La escucha de «Hey Jarvis» empieza siempre apagada
+y solo la activa Albert. La conversación en sí vive en live.py.
 """
-import asyncio
 import collections
 import importlib.util
 import io
+import os
 import queue
 import re
+import subprocess
 import threading
 import time
 import wave
+from pathlib import Path
 
 from . import config, db, events
 
-RATE, CHUNK = 16000, 1280
-_stt = {"name": None, "model": None}
-_tts = {"name": None, "model": None}
-_lock_stt, _lock_tts = threading.Lock(), threading.Lock()
+RATE, CHUNK = 16000, 1280       # 80 ms por trozo
+ASR, SUPER = config.MODELS / "asr", config.MODELS / "supertonic"
+VOICES = {f"supertonic-{i}": f"{'Mujer' if i < 5 else 'Hombre'} {i % 5 + 1}" for i in (5, 6, 7, 8, 9, 0, 1, 2, 3, 4)}
+_m: dict = {}
+_locks = collections.defaultdict(threading.Lock)
 _wake: threading.Thread | None = None
 _stop = threading.Event()
-_mute = threading.Event()
-_loop = None
-state = "off"       # off | waiting | listening | thinking | speaking
+busy = False        # hay una conversación abierta: «Hey Jarvis» descansa
+called = 0.0        # cuándo se oyó «Hey Jarvis» por última vez
+state = "off"       # off | waiting
 error = ""
 
 
@@ -31,87 +34,175 @@ class VoiceError(Exception):
     pass
 
 
-def bind(loop):
-    global _loop
-    _loop = loop
-
-
-def voice_path(name=None):
-    return config.MODELS / "piper" / f"{name or db.get_setting('voice')['voice']}.onnx"
-
-
-def stt_ready():
-    return (config.MODELS / "whisper" / f"models--Systran--faster-whisper-{db.get_setting('voice')['stt']}").is_dir()
-
-
 def _has(m):
     return importlib.util.find_spec(m) is not None
 
 
+def _oww(name):
+    return Path(importlib.util.find_spec("openwakeword").submodule_search_locations[0]) / "resources/models" / name
+
+
 def status():
-    wake = False
-    if _has("openwakeword"):
-        base = importlib.util.find_spec("openwakeword").submodule_search_locations[0]
-        from pathlib import Path
-        wake = (Path(base) / "resources/models/hey_jarvis_v0.1.onnx").exists()
-    return {"stt": _has("faster_whisper") and stt_ready(), "tts": _has("piper") and voice_path().exists(), "wake": wake and _has("sounddevice"),
-            "state": state, "error": error, "voices": sorted(p.stem for p in (config.MODELS / "piper").glob("*.onnx")),
-            "models": sorted(p.name.rsplit("-", 1)[1] for p in (config.MODELS / "whisper").glob("models--Systran--faster-whisper-*"))}
+    base = _has("openwakeword")
+    stt = _has("sherpa_onnx") and (ASR / "encoder.onnx").exists() and base and _oww("silero_vad.onnx").exists()
+    tts = _has("sherpa_onnx") and (SUPER / "vocoder.int8.onnx").exists()
+    return {"stt": stt, "tts": tts, "wake": stt and _has("sounddevice") and _oww("hey_jarvis_v0.1.onnx").exists(),
+            "state": state, "error": error, "voices": [{"id": k, "name": v} for k, v in VOICES.items()] if tts else [], "called": time.time() - called < 25}
 
 
 def devices():
     if not _has("sounddevice"):
-        return {"input": [], "output": []}
+        return {"input": []}
     import sounddevice as sd
     api = sd.query_hostapis(sd.default.hostapi)["name"] if sd.default.hostapi >= 0 else None
-    out = {"input": [], "output": []}
-    for d in sd.query_devices():
-        if api and sd.query_hostapis(d["hostapi"])["name"] != api:
-            continue
-        for k in out:
-            if d[f"max_{k}_channels"]:
-                out[k].append({"id": d["index"], "name": d["name"]})
-    return out
+    return {"input": [{"id": d["index"], "name": d["name"]} for d in sd.query_devices()
+                      if d["max_input_channels"] and (not api or sd.query_hostapis(d["hostapi"])["name"] == api)]}
 
 
-def transcribe(audio) -> str:
-    """`audio`: bytes de un archivo (webm, mp4, wav) o muestras float32 a 16 kHz."""
-    if not _has("faster_whisper") or not stt_ready():
-        raise VoiceError("Falta instalar el reconocimiento de voz. Ejecuta scripts\\install-voice.ps1.")
-    from faster_whisper import WhisperModel
-    name = db.get_setting("voice")["stt"]
-    with _lock_stt:
-        if _stt["name"] != name:
-            _stt.update(model=WhisperModel(name, device="cpu", compute_type="int8", download_root=str(config.MODELS / "whisper"), local_files_only=True), name=name)
+# --- Modelos: se cargan una vez y quedan listos ------------------------------------
+
+def _load(key, make):
+    with _locks[key]:
+        if key not in _m:
+            _m[key] = make()
+        return _m[key]
+
+
+def _asr():
+    def make():
+        import sherpa_onnx as so
+        f = {k: str(ASR / f"{k}.onnx") for k in ("encoder", "decoder", "joiner")}
+        return so.OnlineRecognizer.from_transducer(tokens=str(ASR / "tokens.txt"), num_threads=2, **f)
+    return _load("asr", make)
+
+
+def _super():
+    def make():
+        import sherpa_onnx as so
+        f = {k: str(SUPER / f"{k}.int8.onnx") for k in ("duration_predictor", "text_encoder", "vector_estimator", "vocoder")}
+        c = so.OfflineTtsSupertonicModelConfig(tts_json=str(SUPER / "tts.json"), unicode_indexer=str(SUPER / "unicode_indexer.bin"), voice_style=str(SUPER / "voice.bin"), **f)
+        return so.OfflineTts(so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(supertonic=c, num_threads=4)))
+    return _load("supertonic", make)
+
+
+def warm():
+    """Carga los modelos en segundo plano para que la primera conversación empiece al momento."""
+    st = status()
+    if st["stt"] and st["tts"]:
         try:
-            seg, _ = _stt["model"].transcribe(io.BytesIO(audio) if isinstance(audio, bytes) else audio, language="es", beam_size=3, vad_filter=True,
-                                              condition_on_previous_text=False, initial_prompt="Jarvis, Azure, Intune, Entra, Docker, reportAuto, Ferrer.")
-            return " ".join(s.text.strip() for s in seg if s.no_speech_prob < 0.7).strip()
-        except Exception as e:
-            raise VoiceError("No he podido leer el audio.") from e
+            Ear()
+            for t in CANNED:
+                canned(t)
+        except Exception:  # noqa: BLE001 - si algo falla, el error saldrá al usar la voz
+            pass
 
+
+# --- Oído --------------------------------------------------------------------------
+
+# Si la frase se queda en una de estas palabras, Albert está pensando: se le espera un poco más.
+HANGING = re.compile(r"\b(y|e|o|u|que|de|del|a|al|el|la|los|las|un|una|en|con|por|para|porque|pero|si|mi|tu|su|como|cuando|entonces|pues|eh|em|este|sobre)$", re.I)
+
+
+class Ear:
+    """Recibe trozos de 80 ms y devuelve lo que va entendiendo: ('speech'|'partial'|'final', texto)."""
+
+    def __init__(self):
+        from openwakeword.vad import VAD
+        self.asr, self.vad = _asr(), VAD()
+        self.pre = collections.deque(maxlen=5)
+        self.reset()
+
+    def reset(self):
+        self.stream, self.on, self.loud, self.quiet, self.talked, self.text, self.prefix = None, False, 0, 0, 0, "", ""
+
+    def _decode(self, x):
+        import numpy as np
+        self.stream.accept_waveform(RATE, np.asarray(x, np.float32) / 32768)
+        while self.asr.is_ready(self.stream):
+            self.asr.decode_stream(self.stream)
+        return self.asr.get_result(self.stream).strip()
+
+    def feed(self, x):
+        import numpy as np
+        voiced = float(self.vad.predict(x, frame_size=640)) > (0.3 if self.on else 0.45)
+        out = []
+        if not self.on:
+            self.pre.append(x)
+            self.loud = self.loud + 1 if voiced else 0
+            if self.loud < 2:
+                return out
+            self.on, self.quiet, self.stream = True, 0, self.asr.create_stream()
+            x = np.concatenate([np.zeros(RATE // 4, np.int16), *self.pre])
+            self.pre.clear()
+            out.append(("speech", ""))
+        self.quiet = 0 if voiced else self.quiet + 1
+        self.talked += voiced
+        t = f"{self.prefix} {self._decode(x)}".strip()
+        if t != self.text:
+            self.text = t
+            out.append(("partial", t))
+        # 0,4 s de silencio cierran la frase. El relleno final es para que el modelo suelte las últimas palabras.
+        if self.quiet == 5:
+            final = f"{self.prefix} {self._decode(np.zeros(int(RATE * 1.4), np.int16))}".strip()
+            if HANGING.search(final):       # «recuérdame que…»: se le espera hasta 1,3 s
+                self.prefix = self.text = final
+                self.stream = self.asr.create_stream()
+            else:
+                self.reset()
+                out.append(("final", final))
+        elif self.quiet >= 16:
+            final = self.text
+            self.reset()
+            out.append(("final", final))
+        return out
+
+
+# --- Habla --------------------------------------------------------------------------
 
 def plain(text):
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"https?://\S+", "", text)
-    return re.sub(r"[*_#`>|]+", "", text).strip()[:3000]
+    for a, b in ((r"(?<=\d) ?%", " por ciento"), (r"\bGB\b", "gigas"), (r"\bMB\b", "megas"), (r"(?<=\d) ?€", " euros"), (r"(?<=\d) ?°C", " grados")):
+        text = re.sub(a, b, text)
+    return re.sub(r"[*_#`>|«»]+", "", text).strip()[:3000]
 
 
 def speak(text) -> bytes:
     """Devuelve un WAV."""
-    if not _has("piper") or not voice_path().exists():
+    import numpy as np
+    cfg, text = db.get_setting("voice"), plain(text) or "Listo."
+    if not status()["tts"]:
         raise VoiceError("Falta instalar la voz. Ejecuta scripts\\install-voice.ps1.")
-    from piper import PiperVoice, SynthesisConfig
-    cfg = db.get_setting("voice")
-    with _lock_tts:
-        if _tts["name"] != cfg["voice"]:
-            _tts.update(model=PiperVoice.load(str(voice_path())), name=cfg["voice"])
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as w:
-            _tts["model"].synthesize_wav(plain(text) or "Listo.", w, syn_config=SynthesisConfig(length_scale=1 / max(0.5, min(2, float(cfg["speed"])))))
+    import sherpa_onnx as so
+    g = so.GenerationConfig()
+    name = cfg["voice"] if cfg["voice"] in VOICES else config.DEFAULTS["voice"]["voice"]
+    g.sid, g.num_steps, g.speed, g.extra = int(name[-1]), 4, max(0.5, min(2.0, float(cfg["speed"]))), {"lang": "es"}
+    tts, buf = _super(), io.BytesIO()
+    with _locks["speak"]:
+        a = tts.generate(text, g)
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(a.sample_rate)
+        w.writeframes((np.array(a.samples, np.float32).clip(-1, 1) * 32767).astype(np.int16).tobytes())
     return buf.getvalue()
 
+
+CANNED = ("Dime, Albert.", "Te escucho.", "Aquí estoy.", "Voy a verlo.", "Un momento, lo miro.", "A ver…", "Hasta luego, Albert.")
+_canned: dict = {}
+
+
+def canned(text):
+    """Frases hechas, ya sintetizadas para que salgan al instante."""
+    cfg = db.get_setting("voice")
+    k = (cfg["voice"], cfg["speed"], text)
+    if k not in _canned:
+        _canned[k] = speak(text)
+    return _canned[k]
+
+
+# --- «Hey Jarvis» ---------------------------------------------------------------------
 
 def _set(s, err=""):
     global state, error
@@ -119,16 +210,11 @@ def _set(s, err=""):
     events.emit("voice", {"state": s, "error": err}, persist=False)
 
 
-def stop_speaking():
-    _mute.set()
-
-
 def start_wake():
     global _wake
     if _wake and _wake.is_alive():
         return
-    st = status()
-    if not (st["wake"] and st["stt"]):
+    if not status()["wake"]:
         raise VoiceError("Falta instalar la voz. Ejecuta scripts\\install-voice.ps1.")
     _stop.clear()
     _wake = threading.Thread(target=_listen, daemon=True, name="wake")
@@ -137,57 +223,25 @@ def start_wake():
 
 def stop_wake():
     _stop.set()
-    _mute.set()
     if _wake and _wake is not threading.current_thread():
         _wake.join(3)
     _set("off")
 
 
-def _play(wav):
-    import numpy as np
-    import sounddevice as sd
-    _mute.clear()
-    with wave.open(io.BytesIO(wav)) as w:
-        rate, data = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
-    _set("speaking")
-    with sd.OutputStream(samplerate=rate, channels=1, dtype="int16", device=db.get_setting("voice").get("output")) as out:
-        for i in range(0, len(data), rate // 10):
-            if _mute.is_set() or _stop.is_set():
-                break
-            out.write(data[i:i + rate // 10].reshape(-1, 1))
-
-
-def _answer(text):
-    """Envía lo dicho al orquestador y lee la respuesta en alto."""
-    from . import orchestrator
-
-    async def go():
-        return orchestrator.submit(text, origin="Voz")
-    try:
-        id_ = asyncio.run_coroutine_threadsafe(go(), _loop).result(10)["id"]
-        warned = False
-        while not _stop.is_set():
-            time.sleep(0.25)
-            with db.session() as s:
-                t = s.get(db.Task, id_)
-            if t.status == "awaiting_approval" and not warned:
-                warned = True
-                _play(speak("Necesito tu permiso. Lo tienes en la pantalla."))
-            if t.status in ("completed", "failed", "cancelled"):
-                _play(speak(t.result or "Listo."))
-                break
-    except Exception as e:  # noqa: BLE001
-        _set("waiting", str(e)[:200])
-        return
-    if not _stop.is_set():
-        _set("waiting")
+def _call():
+    """Avisa a la ventana del PC para que abra la conversación; si está en la bandeja, la trae al frente."""
+    global called
+    called = time.time()
+    events.emit("voice.wake", {}, persist=False)
+    exe = config.ROOT / "app" / "JARVIS.exe"
+    if exe.is_file():
+        subprocess.Popen([str(exe)], close_fds=True, env={**os.environ, "JARVIS_PORT": str(config.PORT)}, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
 
 
 def _listen():
-    import numpy as np
     import sounddevice as sd
     from openwakeword.model import Model
-    cfg, q = db.get_setting("voice"), queue.Queue(maxsize=200)
+    cfg, q = db.get_setting("voice"), queue.Queue(maxsize=100)
 
     def feed(data, *_):
         try:
@@ -198,50 +252,21 @@ def _listen():
         wake = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=CHUNK, device=cfg.get("input"), callback=feed):
             _set("waiting")
-            noise, cool, n, threshold = collections.deque(maxlen=60), 0.0, 0, cfg["wake_threshold"]
+            n, threshold, cool = 0, cfg["wake_threshold"], 0.0
             while not _stop.is_set():
                 try:
                     x = q.get(timeout=0.5)
                 except queue.Empty:
                     continue
-                noise.append(float(np.sqrt(np.mean(x.astype(np.float32) ** 2))))
-                score = max(wake.predict(x).values())
+                if busy:
+                    cool = time.time() + 1.5
+                    continue
                 n += 1
                 if n % 25 == 0:         # cada dos segundos, por si Albert cambia la sensibilidad
                     threshold = db.get_setting("voice")["wake_threshold"]
-                if score < threshold or time.time() < cool:
-                    continue
-                _mute.set()             # «Hey Jarvis» también interrumpe la respuesta en curso
-                _set("listening")
-                said = _record(q, float(np.median(noise)), np)
-                wake.reset()
-                cool = time.time() + 1
-                if said is None:
-                    _set("waiting")
-                    continue
-                _set("thinking")
-                text = transcribe(said)
-                if text:
-                    threading.Thread(target=_answer, args=(text,), daemon=True).start()
-                else:
-                    _set("waiting")
+                if max(wake.predict(x).values()) >= threshold and time.time() > cool:
+                    wake.reset()
+                    cool = time.time() + 4
+                    _call()
     except Exception as e:  # noqa: BLE001 - micrófono ocupado o desconectado
         _set("off", f"No puedo usar el micrófono: {e}"[:200])
-
-
-def _record(q, noise, np):
-    """Graba hasta un segundo de silencio; como mucho, 15 segundos."""
-    limit, buf, spoke, quiet = max(250.0, noise * 2.5), [], False, 0
-    for i in range(int(15 * RATE / CHUNK)):
-        if _stop.is_set():
-            return None
-        try:
-            x = q.get(timeout=1)
-        except queue.Empty:
-            break
-        buf.append(x)
-        loud = float(np.sqrt(np.mean(x.astype(np.float32) ** 2))) > limit
-        spoke, quiet = spoke or loud, 0 if loud else quiet + 1
-        if (spoke and quiet > 12) or (not spoke and i > 50):
-            break
-    return np.concatenate(buf).astype(np.float32) / 32768 if spoke else None

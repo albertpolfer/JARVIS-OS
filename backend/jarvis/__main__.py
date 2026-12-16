@@ -54,15 +54,35 @@ def backup(dest, keep=14):
     print(out)
 
 
-def voice_models(stt, voice):
-    from faster_whisper import WhisperModel
+BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+MODELS = {       # carpeta: (dirección, huella publicada, archivo que confirma que está)
+    "asr": (BASE + "asr-models/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06.tar.bz2", "31b2230a95d23290b308b393da930015a4b2105cb3abb9367aed35f7fcf29cf1", "encoder.onnx"),
+    "supertonic": (BASE + "tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2", "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427", "vocoder.int8.onnx"),
+}
+
+
+def voice_models():
+    import hashlib
+    import shutil
+    import tarfile
+    import tempfile
+    import urllib.request
+
     from openwakeword.utils import download_models
-    from piper.download_voices import download_voice
-    print("Descargando reconocimiento de voz…", flush=True)
-    WhisperModel(stt, device="cpu", compute_type="int8", download_root=str(config.MODELS / "whisper"))
-    print("Descargando voz…", flush=True)
-    (config.MODELS / "piper").mkdir(parents=True, exist_ok=True)
-    download_voice(voice, config.MODELS / "piper")
+    for name, (url, sha, probe) in MODELS.items():
+        dest = config.MODELS / name
+        if (dest / probe).exists():
+            continue
+        print(f"Descargando {name} (unos 125 MB)…", flush=True)
+        with tempfile.TemporaryDirectory(dir=config.MODELS) as tmp:
+            f = Path(tmp) / "m.tar.bz2"
+            urllib.request.urlretrieve(url, f)      # noqa: S310 - dirección fija https
+            if hashlib.sha256(f.read_bytes()).hexdigest() != sha:
+                raise SystemExit(f"La huella de {name} no coincide. No lo instalo.")
+            with tarfile.open(f) as t:
+                t.extractall(Path(tmp) / "x", filter="data")
+            shutil.rmtree(dest, ignore_errors=True)
+            shutil.move(next((Path(tmp) / "x").iterdir()), dest)
     print("Descargando palabra de activación…", flush=True)
     download_models(model_names=["hey_jarvis_v0.1"])
     print("Voz lista.")
@@ -76,9 +96,7 @@ def main():
     sub.add_parser("serve")
     sub.add_parser("pair").add_argument("--json", action="store_true")
     sub.add_parser("backup").add_argument("--dest", default=str(config.DATA / "backups"))
-    v = sub.add_parser("voice-models")
-    v.add_argument("--stt", default="small")
-    v.add_argument("--voice", default="es_ES-davefx-medium")
+    sub.add_parser("voice-models")
     h = sub.add_parser("allow-host")
     h.add_argument("host")
     a = p.parse_args()
@@ -92,7 +110,7 @@ def main():
     elif a.cmd == "backup":
         backup(a.dest)
     elif a.cmd == "voice-models":
-        voice_models(a.stt, a.voice)
+        voice_models()
     elif a.cmd == "allow-host":
         host = a.host.lower().rstrip(".")
         if not host.endswith(".ts.net"):

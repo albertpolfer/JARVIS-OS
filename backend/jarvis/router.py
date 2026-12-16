@@ -15,9 +15,31 @@ def norm(t):
     return t.translate(str.maketrans(_FROM, _TO)).lower()
 
 
+_UNITS = ["cero", "una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciseis",
+          "diecisiete", "dieciocho", "diecinueve", "veinte", "veintiuna", "veintidos", "veintitres", "veinticuatro", "veinticinco"]
+SPOKEN = {w: i for i, w in enumerate(_UNITS)} | {"un": 1, "treinta": 30, "cuarenta": 40, "cuarenta y cinco": 45, "cincuenta": 50}
+_W = "|".join(sorted(SPOKEN, key=len, reverse=True))
+
+
+def digits(text):
+    """La voz escribe las horas en letra: «a las diez y veinte» -> «a las 10:20»; «dentro de cuarenta minutos» -> «dentro de 40 minutos»."""
+    def swap(pattern, make):
+        nonlocal text
+        while m := re.search(pattern, norm(text)):
+            text = text[:m.start()] + make(m) + text[m.end():]
+    num = lambda w: int(w) if w.isdigit() else SPOKEN[w]     # noqa: E731
+    swap(rf"\ba las? ({_W})\b", lambda m: f"a las {num(m[1])}")
+    swap(rf"\ba las (\d{{1,2}}) menos (cuarto|{_W})\b", lambda m: f"a las {(int(m[1]) - 1) % 24}:{60 - (15 if m[2] == 'cuarto' else num(m[2])):02d}")
+    swap(rf"\ba las (\d{{1,2}}) y ({_W})\b", lambda m: f"a las {m[1]}:{num(m[2]):02d}")
+    swap(rf"\b(dentro de|en) ({_W}) (minutos?|horas?|dias?|semanas?)\b", lambda m: f"{m[1]} {num(m[2])} {m[3]}")
+    swap(rf"\b(dia|el) ({_W}) de ({'|'.join(MONTHS)})\b", lambda m: f"{m[1]} {num(m[2])} de {m[3]}")
+    return text
+
+
 def parse_when(text, now=None):
     """Devuelve (resto, {'run_at'|'cron'} | None). Entiende las fechas habladas habituales."""
     now = now or datetime.now()
+    text = digits(text)
     n, cuts = norm(text), []
 
     def find(p):
@@ -133,7 +155,7 @@ def match(text, now=None):
 
     if re.search(r"\b(contenedores|docker)\b", t) and re.match(r"(?:que|cuantos|lista|muestrame|estado|hay|ver|como)\b", t) and len(t) < 60:
         return use("systems", "docker.list")
-    if len(t) < 70 and re.search(r"\b(que|cuales|programas|procesos)\b.*\b(consume|consumen|gasta|gastan|usa|usan|ocupa)\b", t) or re.fullmatch(r"(?:ver |muestrame )?(?:los )?procesos", t):
+    if len(t) < 70 and re.search(r"\b(que|cuales|programas?|procesos?)\b.*\b(consum\w+|gast\w+|usan?|usando|ocupan?)\b.*\b(memoria|ram|cpu|procesador|recursos)\b", t) or re.fullmatch(r"(?:ver |muestrame )?(?:los )?procesos", t):
         return use("systems", "system.processes", sort="cpu" if "cpu" in t or "procesador" in t else "memory")
     if re.fullmatch(r"(?:ver |muestrame |lista )?(?:los )?servicios(?: de windows)?", t):
         return use("systems", "system.services")
@@ -142,7 +164,7 @@ def match(text, now=None):
                  (r"(?:programas|aplicaciones) (?:de inicio|que arrancan.*)", "inicio"), (r"salud de (?:los )?discos?", "discos_salud")):
         if re.fullmatch(rf"(?:ver |muestrame |dime |hay |como esta )?(?:el |la |los |las )?{p}", t):
             return use("systems", "powershell.query", query=q)
-    if len(t) < 70 and re.search(r"\b(como (?:va|esta|anda) (?:el |mi |este )?(?:pc|ordenador|equipo|sistema)|estado del (?:pc|ordenador|equipo|sistema)|cuanta (?:ram|memoria)|cuanto (?:disco|espacio)|espacio (?:libre|en disco)|uso de (?:cpu|ram|la cpu|la ram))\b", t):
+    if len(t) < 70 and re.search(r"\b(como (?:va|esta|anda) (?:el |mi |este )?(?:pc|ordenador?|equipo|sistema)|estado del (?:pc|ordenador?|equipo|sistema)|cuanta (?:ram|memoria)|cuanto (?:disco|espacio)|espacio (?:libre|en disco)|uso de (?:cpu|ram|la cpu|la ram))\b", t):
         return use("guardian", "system.status")
 
     if m := re.fullmatch(r"(?:abre|abreme|lanza|inicia) (?:el |la |los |las )?([\w .-]{2,40})", t):
