@@ -12,14 +12,20 @@ from . import config, db
 
 
 def serve():
+    import socket
+
     import uvicorn
+    with socket.socket() as probe:      # una segunda copia no debe pisar los datos de la que ya funciona
+        if probe.connect_ex((config.HOST, config.PORT)) == 0:
+            sys.exit(f"El puerto {config.PORT} ya está en uso. JARVIS puede estar ya en marcha.")
     db.init()
     pid = config.DATA / "jarvis.pid"
     pid.write_text(str(os.getpid()))
     try:
         uvicorn.run("jarvis.main:app", host=config.HOST, port=config.PORT, log_level="warning", access_log=False, server_header=False, timeout_graceful_shutdown=8)
     finally:
-        pid.unlink(missing_ok=True)
+        if pid.is_file() and pid.read_text() == str(os.getpid()):
+            pid.unlink()
 
 
 def backup(dest, keep=14):

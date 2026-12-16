@@ -17,17 +17,21 @@ use tauri::{
     AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 
-const PORT: u16 = 8787;
 const NO_WINDOW: u32 = 0x0800_0000;
+
+/// El mismo puerto que usan el servicio y los scripts.
+fn port() -> u16 {
+    std::env::var("JARVIS_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8787)
+}
 
 /// El servicio, solo si lo ha arrancado esta ventana.
 struct Server(Mutex<Option<Child>>);
 
 fn healthy() -> bool {
-    let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
+    let addr = SocketAddr::from(([127, 0, 0, 1], port()));
     let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) else { return false };
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-    let req = format!("GET /api/health HTTP/1.1\r\nHost: localhost:{PORT}\r\nConnection: close\r\n\r\n");
+    let req = format!("GET /api/health HTTP/1.1\r\nHost: localhost:{}\r\nConnection: close\r\n\r\n", port());
     let mut out = String::new();
     s.write_all(req.as_bytes()).is_ok() && s.read_to_string(&mut out).is_ok() && out.contains("\"app\":\"jarvis\"")
 }
@@ -61,7 +65,7 @@ fn boot(app: &AppHandle) -> Result<String, String> {
             std::thread::sleep(Duration::from_millis(300));
         }
     }
-    let base = format!("http://localhost:{PORT}/");
+    let base = format!("http://localhost:{}/", port());
     let mark = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("vinculada");
     if mark.exists() {
         return Ok(base);
@@ -105,7 +109,7 @@ fn main() {
                 .background_color(tauri::window::Color(3, 9, 18, 255))
                 .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 JarvisDesktop/1.0")
                 // La ventana solo navega dentro de JARVIS; los enlaces externos se abren en el navegador.
-                .on_navigation(|u| u.scheme() == "tauri" || matches!(u.host_str(), Some("tauri.localhost")) || (u.host_str() == Some("localhost") && u.port() == Some(PORT)))
+                .on_navigation(|u| u.scheme() == "tauri" || matches!(u.host_str(), Some("tauri.localhost")) || (u.host_str() == Some("localhost") && u.port() == Some(port())))
                 .on_new_window(|u, _| {
                     if matches!(u.scheme(), "https" | "http") {
                         let _ = Command::new("rundll32").args(["url.dll,FileProtocolHandler", u.as_str()]).spawn();

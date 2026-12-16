@@ -5,7 +5,7 @@ Empieza siempre por `scripts\health-check.ps1`: dice qué falla y con qué se ar
 | Pasa esto | Haz esto |
 |---|---|
 | PowerShell no deja ejecutar scripts | `powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1` |
-| El servicio no arranca | Mira `data\jarvis.log`. Si otro programa usa el puerto 8787, arranca con `$env:JARVIS_PORT=8790` (la app de Windows solo usa el 8787) |
+| El servicio no arranca | Mira `data\jarvis.log`. Si otro programa usa el puerto 8787, arranca con `$env:JARVIS_PORT=8790` |
 | La ventana pide un código | Ejecuta `scripts\pair.ps1` y escríbelo. Dura 10 minutos |
 | «Demasiados intentos» | Espera cinco minutos |
 | «Falta iniciar sesión en Claude Code» | Ejecuta el comando de inicio de sesión que muestra `health-check.ps1` |

@@ -176,3 +176,17 @@ def test_delete_conversation_leaves_no_trace(api, fake):
     with db.session() as s:
         for table in db.Base.metadata.sorted_tables:
             assert not [r for r in s.execute(table.select()) if word in str(r)], table.name
+
+
+def test_second_server_does_not_disturb_first(monkeypatch):
+    import socket
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        monkeypatch.setattr(config, "PORT", busy.getsockname()[1])
+        pid = config.DATA / "jarvis.pid"
+        pid.write_text("123")
+        with pytest.raises(SystemExit):
+            cli.serve()
+        assert pid.read_text() == "123"
+        pid.unlink()
