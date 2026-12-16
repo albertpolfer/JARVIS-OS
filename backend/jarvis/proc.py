@@ -26,6 +26,20 @@ def kill_tree(pid, spare_me=False):
             pass
 
 
+def full_speed(on):
+    """Windows pone en modo ahorro a los programas sin ventana. Durante una conversación se le pide que no lo haga."""
+    if os.name != "nt":
+        return
+    import ctypes
+
+    class Throttle(ctypes.Structure):
+        _fields_ = [("version", ctypes.c_ulong), ("control", ctypes.c_ulong), ("state", ctypes.c_ulong)]
+    k = ctypes.WinDLL("kernel32")
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    t = Throttle(1, 1 if on else 0, 0)      # sin control, Windows vuelve a decidir
+    k.SetProcessInformation(ctypes.c_void_p(k.GetCurrentProcess()), 4, ctypes.byref(t), ctypes.sizeof(t))
+
+
 async def run(argv, *, timeout=30, cwd=None, stdin=None, env=None, drop=()):
     """env se añade al entorno actual; drop quita variables (por ejemplo, claves de API)."""
     full = {k: v for k, v in {**os.environ, **(env or {})}.items() if k.upper() not in drop}

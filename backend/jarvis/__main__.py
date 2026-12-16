@@ -56,7 +56,7 @@ def backup(dest, keep=14):
 
 BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
 MODELS = {       # carpeta: (dirección, huella publicada, archivo que confirma que está)
-    "asr": (BASE + "asr-models/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06.tar.bz2", "31b2230a95d23290b308b393da930015a4b2105cb3abb9367aed35f7fcf29cf1", "encoder.onnx"),
+    "asr": (BASE + "asr-models/sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8.tar.bz2", "d6d29ffd560c366da1b177b71e79d8733a9a9910dd1ace282d9bfae94e056210", "encoder.int8.onnx"),
     "supertonic": (BASE + "tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2", "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427", "vocoder.int8.onnx"),
 }
 

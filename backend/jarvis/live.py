@@ -6,16 +6,18 @@ Lo que piensa y hace está en mind.py; aquí solo está la conversación: oír, 
 """
 import asyncio
 import json
+import os
 import random
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import db, events, mind, orchestrator, router, tools, voice, work
+from . import db, events, improve, mind, orchestrator, proc, router, tools, voice, work
 from .door import Free
 from .providers import ProviderError, claude
 from .tools import REGISTRY, ToolError
 
+TRACE = os.environ.get("JARVIS_TRACE")
 IDLE = 90               # segundos de silencio antes de colgar y cerrar el micrófono
 YES = re.compile(r"^(?:(?:si|vale|claro|venga|ok|okay|de acuerdo|adelante|sigue adelante|hazlo|dale|perfecto|por supuesto|permitido|te dejo|confirmo|confirmado)\b[ ,.]*)+(?:(?:hazlo|adelante|por favor|jarvis)[ ,.]*)*$")
 NO = re.compile(r"^(no|nada|dejalo|cancela|cancelalo|mejor no|para)\b")
@@ -38,7 +40,7 @@ def echo(heard, said):
 def split(buf, first):
     """Saca de `buf` la siguiente parte que ya se puede decir. La primera sale antes, en la primera pausa."""
     m = re.search(r"[.!?…:]+[»\")]*(?=\s)|\n+", buf)
-    if first and (c := re.search(r"[,;](?=\s)", buf)) and c.end() > 18 and (not m or c.end() < m.end()):
+    if first and (c := re.search(r"[,;](?=\s)", buf)) and c.end() > 12 and (not m or c.end() < m.end()):
         m = c
     return (buf[:m.end()], buf[m.end():]) if m else (None, buf)
 
@@ -63,6 +65,16 @@ class Talk:
         self.lock = asyncio.Lock()
         self.state = ""
         self.ducked = False
+        self.times = {}
+
+    def trace(self, **ms):
+        """Cuánto tarda cada parte. Si la respuesta tarda demasiado, queda apuntado para la próxima mejora."""
+        self.times |= ms
+        if "total" in ms:
+            if TRACE:
+                print("TIEMPOS", {k: round(v, 2) for k, v in self.times.items()}, flush=True)
+            if ms["total"] > 3.5:
+                improve.friction("respuesta lenta", f"{self.turn_text[:120]} ({ms['total']:.1f} s)")
 
     # --- Envío ---
 
@@ -91,10 +103,18 @@ class Talk:
                 if gen == self.gen:
                     while self.ear and self.ear.on and not self.playing and self.ear.text:     # no hablar encima de Albert
                         await asyncio.sleep(0.03)
-                    wav = await asyncio.to_thread(voice.canned if text in voice.CANNED else voice.speak, text)
+                    # Dos frases por delante bastan: preparar más gasta procesador justo cuando Albert puede interrumpir.
+                    while gen == self.gen and self.playing and len(self.sent) - self.started >= 2:
+                        await asyncio.sleep(0.05)
+                    if gen != self.gen:
+                        continue
+                    first, t0 = not self.sent, time.time()
+                    wav = await (asyncio.to_thread(voice.canned, text) if text in voice.CANNED else asyncio.to_thread(voice.speak, text, 4 if self.playing else 2))
                     if gen == self.gen:
                         async with self.lock:
                             self.sent.append(text)
+                            if first and self.turn_at:
+                                self.trace(voz=time.time() - t0, total=time.time() - self.turn_at)
                             self.playing, self.count = True, self.count + 1
                             await self.sock.send_json({"type": "say", "text": text, "gen": gen, "n": self.count})
                             await self.sock.send_bytes(wav)
@@ -111,6 +131,7 @@ class Talk:
             await current.close("Has abierto la conversación en otro dispositivo.")
         current = self
         voice.busy = True
+        proc.full_speed(True)
         self.say(random.choice(voice.CANNED[:3]))
         jobs = [asyncio.create_task(f()) for f in (self._speaker, self._idle, self._watch)]
         try:
@@ -128,6 +149,7 @@ class Talk:
         finally:
             if current is self:
                 current, voice.busy = None, False
+                proc.full_speed(False)
             for j in jobs:
                 j.cancel()
             if self.turn and not self.turn.done():
@@ -293,7 +315,7 @@ class Talk:
             await self.interrupt()
         if unfinished:
             text = f"{previous} {text}"
-        self.turn_text, self.turn_at = text, time.time()
+        self.turn_text, self.turn_at, self.times = text, time.time(), {}
         self.sent, self.started, self.shown = [], 0, None
         await self.send("user", text=text)
         await self.set_state("thinking")
@@ -378,6 +400,8 @@ class Talk:
         self.notes, buf, first = [], "", True
         async for kind, v in head.think(row.id, text, self, spoken=True):
             if kind == "text":
+                if "pensar" not in self.times:
+                    self.trace(pensar=time.time() - self.turn_at)
                 out.append(v) if not out else out.__setitem__(-1, out[-1] + v)
                 buf += v
                 while True:

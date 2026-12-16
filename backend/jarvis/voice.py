@@ -1,4 +1,4 @@
-"""Voz en local: oído en directo (Zipformer), detector de voz (Silero), habla (Supertonic) y «Hey Jarvis».
+"""Voz en local: oído (FastConformer en español), detector de voz (Silero), habla (Supertonic) y «Hey Jarvis».
 
 El audio se procesa en memoria y no se guarda. La escucha de «Hey Jarvis» empieza siempre apagada
 y solo la activa Albert. La conversación en sí vive en live.py.
@@ -44,7 +44,7 @@ def _oww(name):
 
 def status():
     base = _has("openwakeword")
-    stt = _has("sherpa_onnx") and (ASR / "encoder.onnx").exists() and base and _oww("silero_vad.onnx").exists()
+    stt = _has("sherpa_onnx") and (ASR / "encoder.int8.onnx").exists() and base and _oww("silero_vad.onnx").exists()
     tts = _has("sherpa_onnx") and (SUPER / "vocoder.int8.onnx").exists()
     return {"stt": stt, "tts": tts, "wake": stt and _has("sounddevice") and _oww("hey_jarvis_v0.1.onnx").exists(),
             "state": state, "error": error, "voices": [{"id": k, "name": v} for k, v in VOICES.items()] if tts else [], "called": time.time() - called < 25}
@@ -71,9 +71,20 @@ def _load(key, make):
 def _asr():
     def make():
         import sherpa_onnx as so
-        f = {k: str(ASR / f"{k}.onnx") for k in ("encoder", "decoder", "joiner")}
-        return so.OnlineRecognizer.from_transducer(tokens=str(ASR / "tokens.txt"), num_threads=2, **f)
+        f = {k: str(ASR / f"{k}.int8.onnx") for k in ("encoder", "decoder", "joiner")}
+        return so.OfflineRecognizer.from_transducer(tokens=str(ASR / "tokens.txt"), num_threads=4, model_type="nemo_transducer", **f)
     return _load("asr", make)
+
+
+def hear(x):
+    """Lo que se dice en un audio de 16 kHz. Una frase normal tarda una décima de segundo."""
+    import numpy as np
+    r = _asr()
+    s = r.create_stream()
+    s.accept_waveform(RATE, np.concatenate([np.zeros(RATE * 2 // 5, np.float32), np.asarray(x, np.float32) / 32768, np.zeros(RATE // 2, np.float32)]))
+    with _locks["hear"]:
+        r.decode_stream(s)
+    return s.result.text.strip()
 
 
 def _super():
@@ -91,6 +102,7 @@ def warm():
     if st["stt"] and st["tts"]:
         try:
             Ear()
+            hear([0] * RATE)
             for t in CANNED:
                 canned(t)
         except Exception:  # noqa: BLE001 - si algo falla, el error saldrá al usar la voz
@@ -100,7 +112,11 @@ def warm():
 # --- Oído --------------------------------------------------------------------------
 
 # Si la frase se queda en una de estas palabras, Albert está pensando: se le espera un poco más.
-HANGING = re.compile(r"\b(y|e|o|u|que|de|del|a|al|el|la|los|las|un|una|en|con|por|para|porque|pero|si|mi|tu|su|como|cuando|entonces|pues|eh|em|este|sobre)$", re.I)
+HANGING = re.compile(r"\b(y|e|o|u|que|de|del|a|al|el|la|los|las|un|una|en|con|por|para|porque|pero|si|mi|tu|su|como|cuando|entonces|pues|eh|em|este|sobre)[.,…]*$", re.I)
+
+
+LOOK = {4, 6, 9, 13, 18, 25}      # trozos con voz a los que se mira qué está diciendo, para saber si interrumpe
+LONG = 20 * RATE                   # una parrafada se entiende por partes
 
 
 class Ear:
@@ -108,22 +124,18 @@ class Ear:
 
     def __init__(self):
         from openwakeword.vad import VAD
-        self.asr, self.vad = _asr(), VAD()
-        self.pre = collections.deque(maxlen=5)
+        _asr()
+        self.vad, self.pre = VAD(), collections.deque(maxlen=6)
         self.reset()
 
     def reset(self):
-        self.stream, self.on, self.loud, self.quiet, self.talked, self.text, self.prefix = None, False, 0, 0, 0, "", ""
+        self.buf, self.on, self.loud, self.quiet, self.talked, self.text, self.prefix = [], False, 0, 0, 0, "", ""
 
-    def _decode(self, x):
+    def _read(self):
         import numpy as np
-        self.stream.accept_waveform(RATE, np.asarray(x, np.float32) / 32768)
-        while self.asr.is_ready(self.stream):
-            self.asr.decode_stream(self.stream)
-        return self.asr.get_result(self.stream).strip()
+        return f"{self.prefix} {hear(np.concatenate(self.buf))}".strip() if self.buf else self.prefix
 
     def feed(self, x):
-        import numpy as np
         voiced = float(self.vad.predict(x, frame_size=640)) > (0.3 if self.on else 0.45)
         out = []
         if not self.on:
@@ -131,29 +143,27 @@ class Ear:
             self.loud = self.loud + 1 if voiced else 0
             if self.loud < 2:
                 return out
-            self.on, self.quiet, self.stream = True, 0, self.asr.create_stream()
-            x = np.concatenate([np.zeros(RATE // 4, np.int16), *self.pre])
+            self.on, self.quiet, self.buf = True, 0, [*self.pre]
             self.pre.clear()
             out.append(("speech", ""))
+        else:
+            self.buf.append(x)
         self.quiet = 0 if voiced else self.quiet + 1
         self.talked += voiced
-        t = f"{self.prefix} {self._decode(x)}".strip()
-        if t != self.text:
+        if voiced and self.talked in LOOK and (t := self._read()) != self.text:
             self.text = t
             out.append(("partial", t))
-        # 0,4 s de silencio cierran la frase. El relleno final es para que el modelo suelte las últimas palabras.
-        if self.quiet == 5:
-            final = f"{self.prefix} {self._decode(np.zeros(int(RATE * 1.4), np.int16))}".strip()
-            if HANGING.search(final):       # «recuérdame que…»: se le espera hasta 1,3 s
-                self.prefix = self.text = final
-                self.stream = self.asr.create_stream()
-            else:
-                self.reset()
-                out.append(("final", final))
-        elif self.quiet >= 16:
-            final = self.text
+        # 0,3 s de silencio cierran la frase; se entiende un poco antes, para contestar sin espera.
+        if self.quiet == 3:
+            self.text = self._read()
+        elif self.quiet == 4 and not HANGING.search(self.text):
+            out.append(("final", self.text))
             self.reset()
-            out.append(("final", final))
+        elif self.quiet >= 16:      # «recuérdame que…»: se le espera hasta 1,3 s
+            out.append(("final", self.text))
+            self.reset()
+        elif len(self.buf) * CHUNK > LONG and not voiced:
+            self.prefix, self.buf = self._read(), []
         return out
 
 
@@ -168,8 +178,8 @@ def plain(text):
     return re.sub(r"[*_#`>|«»]+", "", text).strip()[:3000]
 
 
-def speak(text) -> bytes:
-    """Devuelve un WAV."""
+def speak(text, steps=4) -> bytes:
+    """Devuelve un WAV. Con menos pasos sale antes: para la primera frase de cada respuesta."""
     import numpy as np
     cfg, text = db.get_setting("voice"), plain(text) or "Listo."
     if not status()["tts"]:
@@ -177,7 +187,7 @@ def speak(text) -> bytes:
     import sherpa_onnx as so
     g = so.GenerationConfig()
     name = cfg["voice"] if cfg["voice"] in VOICES else config.DEFAULTS["voice"]["voice"]
-    g.sid, g.num_steps, g.speed, g.extra = int(name[-1]), 4, max(0.5, min(2.0, float(cfg["speed"]))), {"lang": "es"}
+    g.sid, g.num_steps, g.speed, g.extra = int(name[-1]), steps, max(0.5, min(2.0, float(cfg["speed"]))), {"lang": "es"}
     tts, buf = _super(), io.BytesIO()
     with _locks["speak"]:
         a = tts.generate(text, g)

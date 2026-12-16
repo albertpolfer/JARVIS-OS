@@ -173,8 +173,11 @@ def match(text, now=None):
             name = None
         if name:
             return use("systems", "pc.open", target=name)
-    if m := re.fullmatch(r"(?:(sube|baja|pon|deja|ponme)(?:me|lo)? )?(?:el |la )?(?:volumen|sonido|musica)(?: (?:al|a|en))?(?: (\d{1,3}|maximo|minimo|[a-z]+(?: y [a-z]+)?))?(?: (?:por ciento|%))?(?: un poco)?", t):
+    if m := re.fullmatch(r"(?:(sube|baja|pon|deja|ponme|con|pone)(?:me|lo)? )?(?:el |la )?(?:volumen|sonido|musica)(?: (?:al|a|en))?(?: (\d{1,3}|maximo|minimo|[a-z]+(?: y [a-z]+)?))?(?: (?:por ciento|%))?(?: un poco)?", t):
         n = {"maximo": 100, "minimo": 5, "tope": 100}.get(m[2] or "", SPOKEN.get(m[2] or "", TENS.get(m[2] or "")))
+        if m[2] and " y " in m[2]:
+            a, b = m[2].split(" y ", 1)
+            n = TENS[a] + SPOKEN[b] if a in TENS and b in SPOKEN else None
         n = int(m[2]) if m[2] and m[2].isdigit() else n
         if n is not None and n <= 100:
             return use("systems", "pc.volume", level=n)
@@ -186,7 +189,7 @@ def match(text, now=None):
         return use("systems", "pc.volume", mute=False)
     if m := re.fullmatch(r"(?:(pausa|para|reanuda|sigue con|continua)(?: con)? (?:la )?(?:musica|cancion|video)|(siguiente|pasa(?: de| la)?|salta)(?: la)? cancion|cancion (anterior))", t):
         return use("systems", "pc.media", action="previous" if m[3] else "next" if m[2] else "play_pause")
-    if re.fullmatch(r"(?:deshaz|revierte|deshacer)(?: eso| lo ultimo| el ultimo cambio| lo que has hecho)?", t):
+    if re.fullmatch(r"(?:deshaz|deshace|deseas|desead|desear|revierte|deshacer)(?: eso| lo ultimo| el ultimo cambio| lo que has hecho)", t):
         return use("core", "work.undo")
     return None
 

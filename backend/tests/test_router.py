@@ -26,7 +26,7 @@ def test_reminders(text, title, when):
 
 
 @pytest.mark.parametrize("text,tool", [
-    ("Jarvis, ¿cómo va el PC?", "system.status"), ("qué procesos consumen más CPU", "system.processes"), ("abre la calculadora", "pc.open"), ("pon el volumen al 40", "pc.volume"), ("sube el volumen", "pc.volume"), ("volumen al cincuenta", "pc.volume"), ("pausa la música", "pc.media"), ("deshaz lo último", "work.undo"),
+    ("Jarvis, ¿cómo va el PC?", "system.status"), ("qué procesos consumen más CPU", "system.processes"), ("abre la calculadora", "pc.open"), ("pon el volumen al 40", "pc.volume"), ("sube el volumen", "pc.volume"), ("volumen al cincuenta", "pc.volume"), ("pausa la música", "pc.media"), ("deshaz lo último", "work.undo"), ("deseas lo último", "work.undo"), ("con el volumen al ochenta y seis", "pc.volume"),
     ("recuerda que mi talla es la M", "memory.save"), ("apunta una tarea: comprar café para mañana", "todo.create"),
     ("errores de Windows", "powershell.query"),
     ("qué contenedores hay", "docker.list"), ("¿cuánto es 12,5 * 4?", "calc"), ("mis tareas", "todo.list"),
