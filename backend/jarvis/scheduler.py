@@ -89,7 +89,7 @@ def _arm(r):
 
 
 async def fire(id_, late=False):
-    from . import orchestrator
+    from . import work
     with db.session() as s:
         r = s.get(db.Schedule, id_)
         if not r or not r.enabled:
@@ -101,7 +101,7 @@ async def fire(id_, late=False):
     if r.kind == "reminder":
         notify.send(r.title, "Recordatorio atrasado: el PC estaba apagado." if late else "Recordatorio", "reminder")
     else:
-        orchestrator.submit(r.prompt, origin="Programado", title=r.title)
+        work.launch(r.prompt, origin="Programado", title=r.title)
 
 
 async def _guardian():

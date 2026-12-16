@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -59,37 +60,6 @@ async def status(refresh=False):
     return v
 
 
-async def ask(prompt, *, system, schema=None, tools=None, cwd=None, edit=False, timeout=180):
-    st = await status()
-    if not st["ready"]:
-        raise ProviderError(st["text"], st["state"])
-    if cwd is None:
-        cwd = config.DATA / "claude-cwd"
-        cwd.mkdir(exist_ok=True)
-    argv = [executable(), "-p", "--restricted", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
-            "--no-session-persistence", "--permission-prompts", "none", "--permission-mode", "acceptEdits" if edit else "dontAsk",
-            "--model", db.get_setting("claude_model"), "--output-format", "json", "--system-prompt", system, "--tools", ",".join(tools or [])]
-    if tools:
-        argv += ["--allowedTools", ",".join(tools)]
-    if edit:
-        argv += ["--disallowedTools", "Read(**/.env*),Read(**/*.pem),Read(**/*.pfx),Read(**/*.key),Read(**/*secret*),Read(**/*credential*)"]
-    if schema:
-        argv += ["--json-schema", json.dumps(schema)]
-    try:
-        code, out, err = await proc.run(argv, stdin=prompt, cwd=cwd, drop=_drop(), timeout=timeout)
-    except TimeoutError as e:
-        raise ProviderError("Claude ha tardado demasiado.", "timeout") from e
-    try:
-        d = json.loads(out)
-    except ValueError:
-        d = {"is_error": True, "result": (out or err).strip()[:300]}
-    if code or d.get("is_error"):
-        _fail(str(d.get("result") or err or "Claude Code ha fallado.")[:300], d.get("api_error_status"))
-    if schema and not isinstance(d.get("structured_output"), dict):
-        raise ProviderError("Claude no ha dado una respuesta válida.", "format")
-    return {"text": str(d.get("result") or ""), "data": d.get("structured_output")}
-
-
 def _fail(msg, api_status):
     if api_status == 429 or re.search(r"usage limit|limit reached|rate.?limit|hit your .*limit", msg, re.I):
         m = re.search(r"\|(\d{10})", msg)
@@ -102,16 +72,23 @@ def _fail(msg, api_status):
     raise ProviderError(f"Claude no ha podido responder: {msg}")
 
 
-class Live:
-    """Una sesión de Claude Code abierta mientras dura una conversación de voz.
+TOOLS = "Read,Glob,Grep,Write,Edit,PowerShell,WebSearch,WebFetch,ToolSearch,Task"
+CLOSED = ("Read(**/.env),Read(**/.env.*),Read(**/*.pem),Read(**/*.pfx),Read(**/*.p12),Read(**/*.key),Read(**/*.kdbx),Read(**/.ssh/**),Read(**/.aws/**),Read(**/.azure/**),"
+          "Read(**/.credentials.json),Read(**/*recovery-phrase*)")
 
-    Usa la entrada en directo del programa oficial (--input-format stream-json), así no hay que arrancarlo en cada frase.
-    Solo tiene búsqueda web y las herramientas de JARVIS; no WebFetch, que permitiría sacar datos hacia una dirección cualquiera.
+
+class Live:
+    """Una sesión del Claude Code oficial, abierta y con todo su poder: archivos, PowerShell, web y los conectores de la cuenta.
+
+    Todo lo que no es inocuo pasa antes por JARVIS (--permission-prompt-tool): decide gate.py y, si hace falta, Albert.
     """
 
-    def __init__(self, system, token):
-        self.system, self.token, self.p, self.q, self.reader = system, token, None, None, None
-        self.lock, self.pending = asyncio.Lock(), False
+    def __init__(self, system, token, *, cwd=None, model=None, effort="low", append=False, keep=False, resume=None):
+        self.system, self.token, self.cwd, self.model, self.effort = system, token, cwd, model, effort
+        self.append, self.keep, self.resume = append, keep, resume
+        self.p = self.q = self.reader = self.session = None
+        self.lock, self.pending, self.cfg = asyncio.Lock(), False, None
+        self.used = time.time()
 
     async def start(self):
         async with self.lock:
@@ -120,17 +97,23 @@ class Live:
             st = await status()
             if not st["ready"]:
                 raise ProviderError(st["text"], st["state"])
-            cwd = config.DATA / "claude-cwd"
+            cwd = Path(self.cwd or config.DATA / "claude-cwd")
             cwd.mkdir(exist_ok=True)
-            cfg = cwd / "mcp.json"      # la clave va en un archivo y no en la línea de órdenes, que otros programas pueden ver
-            cfg.write_text(json.dumps({"mcpServers": {"jarvis": {"type": "http", "url": f"http://127.0.0.1:{config.PORT}/mcp", "headers": {"Authorization": f"Bearer {self.token}"}}}}))
-            env = {k: v for k, v in os.environ.items() if k.upper() not in _drop()} | {"MCP_TOOL_TIMEOUT": "1800000", "ENABLE_TOOL_SEARCH": "false"}
+            keys = config.DATA / "claude-mcp"       # la clave va en un archivo y no en la línea de órdenes, que otros programas pueden ver
+            keys.mkdir(exist_ok=True)
+            self.cfg = keys / f"{os.urandom(6).hex()}.json"
+            self.cfg.write_text(json.dumps({"mcpServers": {"jarvis": {"type": "http", "url": f"http://127.0.0.1:{config.PORT}/mcp", "alwaysLoad": True, "headers": {"Authorization": f"Bearer {self.token}"}}}}))
+            env = {k: v for k, v in os.environ.items() if k.upper() not in _drop()} | {"MCP_TOOL_TIMEOUT": "1900000", "ENABLE_TOOL_SEARCH": "true", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+            base = Path(sys.base_prefix)      # «python» en Windows puede ser el acceso directo de la tienda: se pone delante el de verdad
+            env["PATH"] = os.pathsep.join([str(base), str(base / "Scripts"), env.get("PATH") or env.get("Path", "")])
+            session = ["--resume", self.session or self.resume, *(["--fork-session"] if not self.session else [])] if self.session or self.resume else [] if self.keep else ["--no-session-persistence"]
             self.p = await asyncio.create_subprocess_exec(
-                executable(), "-p", "--restricted", "--mcp-config", str(cfg), "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-                "--permission-prompts", "none", "--permission-mode", "dontAsk", "--model", db.get_setting("voice")["model"],
+                executable(), "-p", "--mcp-config", str(self.cfg), "--setting-sources", "", "--disable-slash-commands", *session,
+                "--permission-mode", "default", "--permission-prompt-tool", "mcp__jarvis__permiso", "--disallowedTools", CLOSED,
+                "--model", self.model or db.get_setting("voice")["model"], "--effort", self.effort, "--tools", TOOLS, "--allowedTools", "WebSearch,ToolSearch,Task,mcp__jarvis",
                 "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
-                "--tools", "WebSearch", "--allowedTools", "WebSearch,mcp__jarvis", "--system-prompt", self.system,
-                cwd=cwd, env=env, limit=2 ** 24, creationflags=proc.NO_WINDOW,
+                "--append-system-prompt" if self.append else "--system-prompt", self.system,
+                cwd=cwd, env=env, limit=2 ** 25, creationflags=proc.NO_WINDOW,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
             self.q, self.pending = asyncio.Queue(), False
             self.reader = asyncio.create_task(self._read(self.p, self.q))
@@ -160,27 +143,38 @@ class Live:
             await self.close()
 
     async def ask(self, text):
-        """Genera ('text', trozo) y ('tool', nombre) según llegan."""
+        """Genera ('text', trozo), ('tool', nombre, datos) y ('links', direcciones) según llegan."""
+        self.used = time.time()
         if self.p:
             await self._settle()
         await self.start()
         self._send({"type": "user", "message": {"role": "user", "content": text}})
         await self.p.stdin.drain()
-        self.pending = True
+        self.pending, searches = True, set()
         try:
             while True:
-                d = await asyncio.wait_for(self.q.get(), 1900)
+                d = await self.q.get()
                 if d is None:
                     self.pending = False
                     raise ProviderError("Se ha cortado la conexión con Claude. ¿Lo repites?")
+                self.session = d.get("session_id") if self.keep else None
                 if d["type"] == "stream_event" and not d.get("parent_tool_use_id"):
                     e = d["event"]
                     if e["type"] == "content_block_delta" and e["delta"].get("type") == "text_delta":
                         yield "text", e["delta"]["text"]
                     elif e["type"] == "content_block_start" and e["content_block"]["type"] in ("tool_use", "server_tool_use"):
-                        yield "tool", e["content_block"]["name"]
+                        yield "tool", e["content_block"]["name"], None
+                elif d["type"] in ("assistant", "user") and isinstance(d["message"].get("content"), list):
+                    for b in d["message"]["content"]:
+                        if b.get("type") == "tool_use":
+                            if b["name"] == "WebSearch":
+                                searches.add(b["id"])
+                            if not d.get("parent_tool_use_id"):
+                                yield "tool", b["name"], b.get("input") or {}
+                        elif b.get("type") == "tool_result" and b.get("tool_use_id") in searches:
+                            yield "links", set(re.findall(r"https?://[^\s\"'<>)\]\\]+", json.dumps(b.get("content"), ensure_ascii=False)))
                 elif d["type"] == "result":
-                    self.pending = False
+                    self.pending, self.used = False, time.time()
                     if d.get("is_error"):
                         _fail(str(d.get("result") or "")[:300], d.get("api_error_status"))
                     return
@@ -194,4 +188,5 @@ class Live:
             self.reader.cancel()
         if p and p.returncode is None:
             await asyncio.to_thread(proc.kill_tree, p.pid)
-        (config.DATA / "claude-cwd" / "mcp.json").unlink(missing_ok=True)
+        if self.cfg:
+            self.cfg.unlink(missing_ok=True)

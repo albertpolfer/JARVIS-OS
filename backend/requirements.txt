@@ -8,3 +8,6 @@ python-multipart>=0.0.12
 pywebpush>=2,<3
 tzdata
 tzlocal>=5
+uiautomation>=2,<3
+pycaw>=20240210
+pillow>=11

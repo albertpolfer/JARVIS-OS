@@ -4,6 +4,7 @@ import hashlib
 import inspect
 import json
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -11,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from .. import db, events
 
+here: ContextVar = ContextVar("door", default=None)     # la puerta por la que ha llegado la petición
 AUTO, SUPERVISED, ALWAYS = "auto", "supervised", "always"
 
 
@@ -138,4 +140,4 @@ def bars(items, unit="", maximum=None, title=""):
 
 
 def load():
-    from . import cloud, dev, files, personal, system  # noqa: F401
+    from . import assist, cloud, desktop, dev, files, personal, system  # noqa: F401

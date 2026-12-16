@@ -18,6 +18,7 @@ def norm(t):
 _UNITS = ["cero", "una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciseis",
           "diecisiete", "dieciocho", "diecinueve", "veinte", "veintiuna", "veintidos", "veintitres", "veinticuatro", "veinticinco"]
 SPOKEN = {w: i for i, w in enumerate(_UNITS)} | {"un": 1, "treinta": 30, "cuarenta": 40, "cuarenta y cinco": 45, "cincuenta": 50}
+TENS = {"veinte": 20, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60, "setenta": 70, "ochenta": 80, "noventa": 90, "cien": 100}
 _W = "|".join(sorted(SPOKEN, key=len, reverse=True))
 
 
@@ -132,9 +133,6 @@ def match(text, now=None):
     if m := re.match(r"(?:recuerda que|guarda en (?:la |tu )?memoria(?: que)?|memoriza(?: que)?|ten en cuenta que)[,:]?\s+", t):
         b = body[_offset(body, t) + m.end():].strip()
         return use("core", "memory.save", title=b[:80], body=b)
-    if m := re.match(r"(?:que (?:recuerdas|sabes|tienes guardado) (?:de|sobre)|busca en (?:la |tu |mi )?memoria)\s+(?:sobre )?(.+)", t):
-        return use("core", "memory.search", query=m[1][:200])
-
     if m := re.match(r"(?:apunta|anota|anade|agrega|crea)(?:me)?\s+(?:una |la |como )?(?:nueva )?(?:tarea|pendiente)\b[,:]?\s*(?:de |para )?", t):
         rest, when = parse_when(body[_offset(body, t) + m.end():], now)
         if rest:
@@ -167,19 +165,29 @@ def match(text, now=None):
     if len(t) < 70 and re.search(r"\b(como (?:va|esta|anda) (?:el |mi |este )?(?:pc|ordenador?|equipo|sistema)|estado del (?:pc|ordenador?|equipo|sistema)|cuanta (?:ram|memoria)|cuanto (?:disco|espacio)|espacio (?:libre|en disco)|uso de (?:cpu|ram|la cpu|la ram))\b", t):
         return use("guardian", "system.status")
 
-    if m := re.fullmatch(r"(?:abre|abreme|lanza|inicia) (?:el |la |los |las )?([\w .-]{2,40})", t):
-        from . import db
-        if m[1] in {norm(k) for k in db.get_setting("apps")}:
-            name = next(k for k in db.get_setting("apps") if norm(k) == m[1])
-            return use("systems", "app.launch", name=name)
-    if m := re.match(r"(?:investiga|busca en (?:la web|internet)|busca informacion (?:sobre|de))\s+(?:sobre )?", t):
-        q = body[_offset(body, t) + m.end():].strip()
-        if len(q) >= 3:
-            return use("research", "web.research", question=q[:2000])
-    if m := re.match(r"busca (?:el |los )?(?:archivos?|ficheros?|documentos?) (?:que (?:contengan?|hablen? de) |sobre |de |con )?", t):
-        q = body[_offset(body, t) + m.end():].strip(" ?.")
-        if len(q) >= 2:
-            return use("analyst", "fs.search", query=q[:120])
+    if m := re.fullmatch(r"(?:abre|abreme|lanza|inicia|ponme) (?:el |la |los |las |un |una )?([\w .&+-]{2,40}?)(?: por favor)?", t):
+        from .tools import desktop
+        try:
+            name = desktop.find_app(m[1])
+        except Exception:  # noqa: BLE001 - sin la lista de programas, que lo intente Claude
+            name = None
+        if name:
+            return use("systems", "pc.open", target=name)
+    if m := re.fullmatch(r"(?:(sube|baja|pon|deja|ponme)(?:me|lo)? )?(?:el |la )?(?:volumen|sonido|musica)(?: (?:al|a|en))?(?: (\d{1,3}|maximo|minimo|[a-z]+(?: y [a-z]+)?))?(?: (?:por ciento|%))?(?: un poco)?", t):
+        n = {"maximo": 100, "minimo": 5, "tope": 100}.get(m[2] or "", SPOKEN.get(m[2] or "", TENS.get(m[2] or "")))
+        n = int(m[2]) if m[2] and m[2].isdigit() else n
+        if n is not None and n <= 100:
+            return use("systems", "pc.volume", level=n)
+        if not m[2] and m[1] in ("sube", "baja"):
+            return use("systems", "pc.volume", change=15 if m[1] == "sube" else -15)
+    if re.fullmatch(r"(?:silencia|silencio total|quita) (?:el )?(?:sonido|volumen|pc|ordenador)|silencia el equipo", t):
+        return use("systems", "pc.volume", mute=True)
+    if re.fullmatch(r"(?:activa|devuelve|pon) el sonido(?: otra vez)?", t):
+        return use("systems", "pc.volume", mute=False)
+    if m := re.fullmatch(r"(?:(pausa|para|reanuda|sigue con|continua)(?: con)? (?:la )?(?:musica|cancion|video)|(siguiente|pasa(?: de| la)?|salta)(?: la)? cancion|cancion (anterior))", t):
+        return use("systems", "pc.media", action="previous" if m[3] else "next" if m[2] else "play_pause")
+    if re.fullmatch(r"(?:deshaz|revierte|deshacer)(?: eso| lo ultimo| el ultimo cambio| lo que has hecho)?", t):
+        return use("core", "work.undo")
     return None
 
 

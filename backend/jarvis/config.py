@@ -18,7 +18,8 @@ DEFAULTS = {
     "hosts": [],                    # nombres *.ts.net permitidos
     "apps": {"notepad": "notepad.exe", "calculadora": "calc.exe", "explorador": "explorer.exe"},
     "auto_supervised": [],          # herramientas supervisadas que no preguntan
-    "cloud_private": False,         # enviar datos privados locales a Claude sin preguntar
+    "cloud_private": True,          # Claude puede leer PC, proyectos, correo, chats y memoria (lo pidió Albert el 16/12/2026)
+    "vault": str(_VAULT) if (_VAULT := Path.home() / "Desktop/MegaMind").is_dir() else "",
     "claude_enabled": True,
     "claude_model": "sonnet",
     "retention_days": 90,           # 0 = conservar siempre

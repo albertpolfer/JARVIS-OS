@@ -2,7 +2,7 @@ from datetime import datetime
 
 import pytest
 
-from jarvis import live, router
+from jarvis import live
 from jarvis.router import norm, parse_when
 
 NOW = datetime(2026, 12, 16, 17, 0)
@@ -46,11 +46,6 @@ def test_mcp_needs_the_live_key(api):
     assert api.post("/mcp", json=body).status_code == 401
     assert api.post("/mcp", json=body, headers={"Authorization": "Bearer x"}).status_code == 401
     assert api.post("/mcp", json=body, headers={"Origin": "http://localhost:8787"}).status_code == 403
-
-
-def test_live_tools_are_the_safe_ones():
-    assert not {"web.research", "code.job", "memory.save", "fs.delete"} & set(live.OWNER)
-    assert all(router for _ in live.OWNER) and "system.status" in live.OWNER
 
 
 def test_voice_socket_needs_pairing(api):

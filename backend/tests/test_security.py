@@ -138,9 +138,11 @@ def test_agent_tool_limits():
 
 
 def test_private_results_need_permission_for_cloud():
+    db.set_setting("cloud_private", False)
     with pytest.raises(NeedsApproval):
         run(tools.execute("memory.search", {"query": "x"}, cloud=True))
     assert run(tools.execute("memory.search", {"query": "x"}))["private"]
+    db.set_setting("cloud_private", True)
 
 
 def test_secrets_never_stored():

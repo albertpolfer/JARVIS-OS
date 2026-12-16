@@ -130,6 +130,7 @@ def forget_conversations(ids):
         n = s.query(db.Conversation).filter(db.Conversation.id.in_(ids)).delete()
         ts = s.query(db.Task).filter(db.Task.conversation_id.in_(ids)).all()
         tids = {t.id for t in ts}
+        s.query(db.Job).filter(db.Job.task_id.in_(tids)).delete()
         aps = s.query(db.Approval).filter(db.Approval.task_id.in_(tids)).all()
         texts = {t.title for t in ts} | {a.reason for a in aps}
         s.query(db.Notification).filter(db.Notification.body.in_(texts)).delete()

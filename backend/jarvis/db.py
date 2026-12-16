@@ -88,6 +88,20 @@ class Task(Base):
     finished: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
+class Job(Base):
+    """Trabajo en segundo plano con su propia sesión de Claude: dónde trabaja y cómo volver atrás."""
+    __tablename__ = "jobs"
+    task_id: Mapped[str] = mapped_column(String, primary_key=True)
+    kind: Mapped[str] = mapped_column(String, default="work")           # work | improve
+    cwd: Mapped[str] = mapped_column(String)
+    project: Mapped[bool] = mapped_column(Boolean, default=False)
+    resume: Mapped[str | None] = mapped_column(String, nullable=True)   # chat de Claude Code que continúa
+    session: Mapped[str | None] = mapped_column(String, nullable=True)
+    before: Mapped[str | None] = mapped_column(String, nullable=True)
+    after: Mapped[str | None] = mapped_column(String, nullable=True)
+    undone: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class TaskLog(Base):
     __tablename__ = "task_logs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

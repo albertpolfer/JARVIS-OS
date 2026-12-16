@@ -97,11 +97,15 @@ def main():
     sub.add_parser("pair").add_argument("--json", action="store_true")
     sub.add_parser("backup").add_argument("--dest", default=str(config.DATA / "backups"))
     sub.add_parser("voice-models")
+    sub.add_parser("relaunch").add_argument("--undo", action="store_true")
     h = sub.add_parser("allow-host")
     h.add_argument("host")
     a = p.parse_args()
     if a.cmd == "serve":
         return serve()
+    if a.cmd == "relaunch":
+        from .improve import relaunch_main
+        return relaunch_main(a.undo)
     db.init()
     if a.cmd == "pair":
         from .auth import create_code

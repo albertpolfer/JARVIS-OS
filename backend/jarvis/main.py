@@ -13,10 +13,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from . import __version__, auth, config, db, events, live, memory, notify, orchestrator, scheduler, tools, voice
+from . import __version__, auth, config, db, door, events, improve, live, memory, mind, notify, orchestrator, psast, recall, scheduler, tools, voice
 from .agents import AGENTS
 from .providers import claude
-from .tools import files, system
+from .tools import desktop, files, system
 
 tools.load()
 
@@ -30,6 +30,20 @@ async def _pulse():
                 events.emit("metrics", await asyncio.to_thread(system.metrics), persist=False)
 
 
+async def _tidy():
+    while True:
+        await asyncio.sleep(120)
+        with contextlib.suppress(Exception):
+            await mind.sweep()
+
+
+def _index():
+    """Deja lista la búsqueda en chats y notas, y la lista de programas, antes de la primera pregunta."""
+    for f in (lambda: psast.parse("1"), recall.refresh, desktop.apps):
+        with contextlib.suppress(Exception):
+            f()
+
+
 @asynccontextmanager
 async def lifespan(app):
     if db.engine is None:
@@ -41,8 +55,15 @@ async def lifespan(app):
     scheduler.start()
     orchestrator.recover()
     pulse = loop.create_task(_pulse())
+    tidy = loop.create_task(_tidy())
+    news = loop.create_task(improve.announce())
+    threading.Thread(target=_index, daemon=True, name="recall").start()
     yield
     pulse.cancel()
+    tidy.cancel()
+    news.cancel()
+    await mind.drop()
+    psast.stop()
     await asyncio.to_thread(voice.stop_wake)
     await orchestrator.shutdown()
     scheduler.stop()
@@ -50,6 +71,7 @@ async def lifespan(app):
 
 app = FastAPI(title="JARVIS OS", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 D = Depends(auth.require)
+_jobs: set = set()
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; connect-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
@@ -265,13 +287,24 @@ async def mcp(request: Request):
     if not auth.is_local_host(request.headers.get("host")) or request.headers.get("origin"):
         raise HTTPException(403, "No autorizado.")
     try:
-        r = await live.mcp(request.headers.get("authorization", "").removeprefix("Bearer ").strip(), await request.json())
+        r = await door.serve(request.headers.get("authorization", "").removeprefix("Bearer ").strip(), await request.json())
     except (PermissionError, ValueError, TypeError) as e:
         raise HTTPException(401, "No autorizado.") from e
     return JSONResponse(r) if r is not None else Response(status_code=202)
 
 
 # --- Conversación y encargos ----------------------------------------------------
+
+@app.post("/api/wake", status_code=202)
+async def wake_mind(conversation_id: str | None = None, _=D):
+    """La ventana se ha abierto: que Claude esté listo cuando Albert empiece a hablar o a escribir."""
+    if (await claude.status())["ready"]:
+        job = asyncio.create_task(mind.prepare(conversation_id))
+        job.add_done_callback(lambda j: j.cancelled() or j.exception())
+        _jobs.add(job)
+        job.add_done_callback(_jobs.discard)
+    return {"ok": True}
+
 
 class Ask(In):
     text: str = Field(min_length=1, max_length=12000)

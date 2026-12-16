@@ -3,6 +3,7 @@ from datetime import datetime
 import pytest
 
 from jarvis.router import match
+from jarvis.tools import desktop
 
 NOW = datetime(2026, 12, 16, 17, 0)     # miércoles
 
@@ -25,16 +26,17 @@ def test_reminders(text, title, when):
 
 
 @pytest.mark.parametrize("text,tool", [
-    ("Jarvis, ¿cómo va el PC?", "system.status"), ("qué procesos consumen más CPU", "system.processes"), ("abre la calculadora", "app.launch"),
-    ("recuerda que mi talla es la M", "memory.save"), ("¿Qué sabes sobre Gerard?", "memory.search"), ("apunta una tarea: comprar café para mañana", "todo.create"),
-    ("busca archivos sobre VPN", "fs.search"), ("investiga precios de Copilot", "web.research"), ("errores de Windows", "powershell.query"),
+    ("Jarvis, ¿cómo va el PC?", "system.status"), ("qué procesos consumen más CPU", "system.processes"), ("abre la calculadora", "pc.open"), ("pon el volumen al 40", "pc.volume"), ("sube el volumen", "pc.volume"), ("volumen al cincuenta", "pc.volume"), ("pausa la música", "pc.media"), ("deshaz lo último", "work.undo"),
+    ("recuerda que mi talla es la M", "memory.save"), ("apunta una tarea: comprar café para mañana", "todo.create"),
+    ("errores de Windows", "powershell.query"),
     ("qué contenedores hay", "docker.list"), ("¿cuánto es 12,5 * 4?", "calc"), ("mis tareas", "todo.list"),
 ])
-def test_local(text, tool):
+def test_local(text, tool, monkeypatch):
+    monkeypatch.setattr(desktop, "apps", lambda: {"Calculadora": "x"})
     assert match(text, NOW)["tool"] == tool
 
 
-@pytest.mark.parametrize("text", ["explícame qué es un RAG", "abre el registro de Windows y borra todo", "redacta un correo para Gerard", "compara dos planes de Azure"])
+@pytest.mark.parametrize("text", ["explícame qué es un RAG", "abre el registro de Windows y borra todo", "redacta un correo para Gerard", "compara dos planes de Azure", "abre Excel y sube el volumen", "¿qué sabes sobre Gerard?", "investiga precios de Copilot", "abre la ventana que te dije ayer"])
 def test_unsure_goes_to_claude(text):
     assert match(text, NOW) is None
 

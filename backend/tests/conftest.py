@@ -7,36 +7,63 @@ os.environ["JARVIS_DATA"] = tempfile.mkdtemp(prefix="jarvis-test-")
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from jarvis import auth, db, orchestrator  # noqa: E402
+from jarvis import auth, db, door, recall, work  # noqa: E402
 from jarvis.main import app  # noqa: E402
-from jarvis.providers import ProviderError  # noqa: E402
+from jarvis.providers import ProviderError, claude  # noqa: E402
 
 db.init()
+db.set_setting("vault", "")
+recall.CHATS = __import__("pathlib").Path(os.environ["JARVIS_DATA"]) / "chats"      # las pruebas no leen los chats ni los proyectos de Albert
+work.DESK = recall.CHATS
 
 
 class Fake:
-    """Proveedor de prueba: responde los pasos que se le indiquen y guarda lo que recibe."""
-    execution = "cloud"
+    """Claude de mentira: sigue un guion y usa la puerta real, con sus permisos."""
 
     def __init__(self):
-        self.steps, self.seen, self.ready, self.error, self.delay = [], [], True, None, 0
+        self.steps, self.seen, self.results, self.ready, self.error, self.delay = [], [], [], True, None, 0
 
     async def status(self, refresh=False):
         return {"ready": self.ready, "state": "ready" if self.ready else "limited", "text": "ok" if self.ready else "Límite alcanzado."}
 
-    async def ask(self, prompt, *, system, schema=None, **_):
+    def live(self, system, token, **kw):
+        return FakeLive(self, system, token, kw)
+
+
+class FakeLive:
+    """Pasos del guion: texto, ("jarvis", herramienta, datos) o ("claude", herramienta, datos)."""
+
+    def __init__(self, fake, system, token, kw):
+        self.f, self.system, self.door, self.kw, self.used, self.session = fake, system, door.doors[token], kw, time.time(), None
+        fake.systems = [*getattr(fake, "systems", []), system]
+
+    async def start(self): ...
+    async def close(self): ...
+
+    async def ask(self, text):
         import asyncio
-        self.seen.append(prompt)
-        await asyncio.sleep(self.delay)
-        if self.error:
-            raise ProviderError(*self.error)
-        return {"text": "", "data": self.steps.pop(0) if self.steps else {"say": "Fin.", "done": True}}
+        self.f.seen.append(text)
+        await asyncio.sleep(self.f.delay)
+        if self.f.error:
+            raise ProviderError(*self.f.error)
+        steps, self.f.steps = self.f.steps or ["Fin."], []
+        for s in steps:
+            if callable(s):
+                s(self)
+            elif isinstance(s, str):
+                yield "text", s
+            else:
+                name = ("mcp__jarvis__" if s[0] == "jarvis" else "") + s[1]
+                yield "tool", name, None
+                yield "tool", name, s[2]
+                self.f.results.append(await (self.door.call(s[1], s[2]) if s[0] == "jarvis" else self.door.permission(s[1], s[2])))
 
 
 @pytest.fixture
 def fake(monkeypatch):
     f = Fake()
-    monkeypatch.setattr(orchestrator, "provider", f)
+    monkeypatch.setattr(claude, "status", f.status)
+    monkeypatch.setattr(claude, "Live", f.live)
     return f
 
 
