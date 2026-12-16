@@ -1,0 +1,13 @@
+.venv/
+.tools/
+data/
+node_modules/
+dist/
+target/
+gen/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.log
+.env*
+app/

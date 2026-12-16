@@ -1,0 +1,202 @@
+/** Estado compartido por escritorio, web e iPhone: foto inicial + eventos en directo + cola sin conexión. */
+import { useSyncExternalStore } from 'react'
+
+export type Visual =
+  | { type: 'table'; title?: string; columns: string[]; rows: string[][] }
+  | { type: 'bars'; title?: string; unit?: string; max?: number | null; items: { label: string; value: number }[] }
+  | { type: 'steps'; title?: string; items: { label: string; detail?: string }[] }
+export type TaskStatus = 'pending' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'failed' | 'cancelled'
+export interface Message { id: string; conversation_id: string; role: 'user' | 'assistant'; text: string; data: Visual | null; task_id: string | null; created: string; queued?: boolean }
+export interface Conversation { id: string; title: string; updated: string }
+export interface Task { id: string; title: string; prompt: string; status: TaskStatus; agent: string; execution: 'local' | 'cloud'; origin: string; conversation_id: string | null; result: string | null; error: string | null; created: string; started: string | null; finished: string | null }
+export interface TaskLog { id: number; task_id: string; at: string; agent: string; text: string }
+export interface Approval { id: string; task_id: string; tool: string; args: Record<string, unknown>; reason: string; level: string; status: string; created: string }
+export interface Todo { id: string; title: string; due: string | null; project_id: string | null; done: boolean; created: string }
+export interface Milestone { title: string; done: boolean }
+export interface Project { id: string; name: string; path: string | null; status: string; next_step: string; due: string | null; notes: string; milestones: Milestone[]; decisions: string[]; updated: string }
+export interface Schedule { id: string; title: string; kind: 'reminder' | 'prompt'; prompt: string; cron: string | null; run_at: string | null; enabled: boolean; last_run: string | null }
+export interface Notice { id: string; title: string; body: string; level: string; read: boolean; created: string }
+export interface Memory { id: string; kind: string; title: string; body: string; importance: number; project_id: string | null; source: string; status: string; share: boolean; updated: string }
+export interface Device { id: string; name: string; kind: string; last_seen: string; online: boolean }
+export interface ToolInfo { name: string; description: string; level: string; private?: boolean; execution?: string }
+export interface Agent { id: string; name: string; role: string; instructions: string; tools: ToolInfo[]; runs: number; last: string | null }
+export interface Metrics { cpu: number; ram: number; ram_used: number; ram_total: number; disk: number; disks: { device: string; total: number; free: number; pct: number }[]; battery: number | null; plugged: boolean | null; uptime: number }
+export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; error: string; voices: string[] }
+export interface Settings {
+  roots: string[]; hosts: string[]; apps: Record<string, string>; auto_supervised: string[]; cloud_private: boolean; claude_enabled: boolean; claude_model: string
+  retention_days: number; voice: { reply: boolean; voice: string; speed: number; stt: string; input: number | null; output?: number | null; wake_threshold: number }
+  guardian: { enabled: boolean; disk_free_pct: number; ram_pct: number }; azure: { tenant?: string }; reduced_glow: boolean; tools: ToolInfo[]
+}
+type Link = 'loading' | 'unpaired' | 'online' | 'offline'
+interface Queued { client_id: string; text: string; conversation_id: string | null; at: string }
+
+export interface State {
+  link: Link; seq: number; me: string; node: { name: string; os: string; version: string } | null
+  conversations: Conversation[]; messages: Record<string, Message[]>; current: string | null
+  tasks: Task[]; logs: Record<string, TaskLog[]>; approvals: Approval[]; todos: Todo[]; projects: Project[]; schedules: Schedule[]; notifications: Notice[]; devices: Device[]
+  agents: Agent[]; metrics: Metrics | null; claude: { ready: boolean; state: string; text: string } | null; voice: VoiceInfo | null; settings: Settings | null
+  outbox: Queued[]; memoryRev: number; toast: string | null
+}
+
+const CACHE = 'jarvis.cache', OUTBOX = 'jarvis.outbox'
+const read = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) || '') as T } catch { return d } }
+const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* sin espacio: solo se pierde la copia sin conexión */ } }
+
+const blank: State = {
+  link: 'loading', seq: 0, me: '', node: null, conversations: [], messages: {}, current: null, tasks: [], logs: {}, approvals: [], todos: [], projects: [], schedules: [],
+  notifications: [], devices: [], agents: [], metrics: null, claude: null, voice: null, settings: null, outbox: read<Queued[]>(OUTBOX, []), memoryRev: 0, toast: null,
+}
+let state: State = { ...blank, ...read<Partial<State>>(CACHE, {}), link: 'loading' }
+const subs = new Set<() => void>()
+let saveTimer = 0
+
+export function set(p: Partial<State>) {
+  state = { ...state, ...p }
+  subs.forEach(f => f())
+  clearTimeout(saveTimer)
+  saveTimer = window.setTimeout(() => {
+    if (state.link !== 'online') return
+    const { node, conversations, messages, current, tasks, todos, projects, schedules, agents } = state
+    const keep = Object.fromEntries(conversations.slice(0, 10).filter(c => messages[c.id]).map(c => [c.id, messages[c.id].slice(-60)]))
+    write(CACHE, { node, conversations: conversations.slice(0, 30), messages: keep, current, tasks: tasks.slice(0, 30), todos, projects, schedules, agents })
+  }, 800)
+}
+export const get = () => state
+export function useStore<T>(pick: (s: State) => T): T {
+  return useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f) }, () => pick(state))
+}
+let toastTimer = 0
+export function toast(m: string) { set({ toast: m }); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => set({ toast: null }), 5000) }
+
+// --- Llamadas -----------------------------------------------------------------
+
+export class ApiError extends Error { constructor(m: string, public status: number) { super(m) } }
+export async function api<T = unknown>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  let r: Response
+  const form = body instanceof FormData
+  try {
+    r = await fetch('/api' + path, { method, body: body === undefined ? undefined : form ? body : JSON.stringify(body), headers: body !== undefined && !form ? { 'Content-Type': 'application/json' } : {}, credentials: 'same-origin' })
+  } catch { throw new ApiError('No llego a tu PC. Comprueba que está encendido.', 0) }
+  if (r.status === 401 && path !== '/pair') { forget(); throw new ApiError('Este dispositivo ya no está vinculado.', 401) }
+  if (r.status >= 502 && r.status <= 504) throw new ApiError('No llego a tu PC. Comprueba que está encendido.', 0)
+  if (!r.ok) {
+    const d = await r.json().catch(() => null) as { detail?: unknown } | null
+    throw new ApiError(typeof d?.detail === 'string' ? d.detail : 'Revisa los datos e inténtalo otra vez.', r.status)
+  }
+  return (r.headers.get('content-type') || '').includes('json') ? r.json() as Promise<T> : r.blob() as Promise<T>
+}
+/** Ejecuta una acción y enseña el error si falla. */
+export async function act<T>(p: Promise<T>, ok?: string): Promise<T | undefined> {
+  try { const r = await p; if (ok) toast(ok); return r } catch (e) { toast(e instanceof Error ? e.message : 'No ha funcionado.'); return undefined }
+}
+function forget() {
+  localStorage.removeItem(CACHE); localStorage.removeItem(OUTBOX)
+  state = { ...blank, outbox: [] }
+  sock?.close(); set({ link: 'unpaired' })
+}
+
+// --- Conexión en directo ----------------------------------------------------------
+
+let sock: WebSocket | null = null, retry = 0, timer = 0, beat = 0
+let onNotice: (n: Notice) => void = () => {}
+export const setNoticeHandler = (f: (n: Notice) => void) => { onNotice = f }
+
+export async function connect() {
+  clearTimeout(timer)
+  if (sock && sock.readyState <= 1) return
+  try {
+    const s = await api<Partial<State>>('/state')
+    const current = state.current && s.conversations?.some(c => c.id === state.current) ? state.current : s.conversations?.[0]?.id ?? null
+    set({ ...s, current })
+    if (current) void openConversation(current)
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return
+    return again()
+  }
+  const w = sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)
+  let alive = Date.now()
+  w.onopen = () => {
+    w.send(JSON.stringify({ since: state.seq })); retry = 0; set({ link: 'online' }); void flush()
+    clearInterval(beat)
+    beat = window.setInterval(() => { if (Date.now() - alive > 45000) w.close(); else if (w.readyState === 1) w.send('{"type":"ping"}') }, 15000)
+  }
+  w.onmessage = m => { alive = Date.now(); apply(JSON.parse(m.data as string) as Ev) }
+  w.onclose = () => { clearInterval(beat); if (sock === w) sock = null; if (state.link !== 'unpaired') again() }
+}
+function again() { set({ link: 'offline', metrics: null }); clearTimeout(timer); timer = window.setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++)) }
+export function wake() { if (state.link === 'offline') { retry = 0; void connect() } }
+
+interface Ev { type: string; seq?: number | null; data: any }  // eslint-disable-line @typescript-eslint/no-explicit-any
+const up = <T extends { id: string }>(l: T[], x: T) => l.some(i => i.id === x.id) ? l.map(i => i.id === x.id ? x : i) : [x, ...l]
+const out = <T extends { id: string }>(l: T[], id: string) => l.filter(i => i.id !== id)
+
+function apply({ type, seq, data }: Ev) {
+  const s = state, p: Partial<State> = seq ? { seq } : {}
+  switch (type) {
+    case 'hello': if (data.resync) void api<Partial<State>>('/state').then(x => set(x)).catch(() => {}); break
+    case 'metrics': p.metrics = data; break
+    case 'message': {
+      const l = s.messages[data.conversation_id]
+      if (l) p.messages = { ...s.messages, [data.conversation_id]: l.some(m => m.id === data.id) ? l.map(m => m.id === data.id ? data : m) : [...l, data] }
+      break
+    }
+    case 'conversation': p.conversations = [data, ...out(s.conversations, data.id)]; if (!s.current) { p.current = data.id; void openConversation(data.id) } break
+    case 'conversation.deleted': p.conversations = out(s.conversations, data.id); if (s.current === data.id) p.current = null; break
+    case 'task': p.tasks = up(s.tasks, data); break
+    case 'task.log': p.logs = { ...s.logs, [data.task_id]: [...(s.logs[data.task_id] || []).filter(l => l.id !== data.id), data] }; break
+    case 'approval': p.approvals = data.status === 'pending' ? up(s.approvals, data) : out(s.approvals, data.id); break
+    case 'todo': p.todos = up(s.todos, data); break
+    case 'todo.deleted': p.todos = out(s.todos, data.id); break
+    case 'project': p.projects = up(s.projects, data); break
+    case 'project.deleted': p.projects = out(s.projects, data.id); break
+    case 'schedule': p.schedules = up(s.schedules, data); break
+    case 'schedule.deleted': p.schedules = out(s.schedules, data.id); break
+    case 'notification': p.notifications = [data, ...s.notifications].slice(0, 50); onNotice(data); break
+    case 'notifications.read': p.notifications = s.notifications.map(n => ({ ...n, read: true })); break
+    case 'memory': case 'memory.deleted': p.memoryRev = s.memoryRev + 1; break
+    case 'tool': p.agents = s.agents.map(a => a.id === data.agent ? { ...a, runs: a.runs + 1, last: new Date().toISOString() } : a); break
+    case 'voice': p.voice = s.voice && { ...s.voice, ...data }; break
+    case 'settings': p.settings = data; break
+    case 'device': case 'device.revoked': void api<State>('/state').then(x => set({ devices: x.devices })).catch(() => {}); break
+  }
+  set(p)
+}
+
+// --- Acciones ------------------------------------------------------------------------
+
+export async function openConversation(id: string) {
+  set({ current: id })
+  try { const m = await api<Message[]>(`/conversations/${id}/messages`); set({ messages: { ...state.messages, [id]: m } }) } catch { /* queda la copia local */ }
+}
+const hex = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('')
+
+export async function ask(text: string): Promise<string | null> {
+  const q: Queued = { client_id: hex(), text, conversation_id: state.current, at: new Date().toISOString() }
+  const queue = () => { const outbox = [...state.outbox, q]; write(OUTBOX, outbox); set({ outbox }); return null }
+  if (state.link !== 'online') return queue()
+  try { return await send(q) } catch (e) { if (e instanceof ApiError && e.status === 0) return queue(); throw e }
+}
+async function send(q: Queued) {
+  const t = await api<Task>('/ask', 'POST', { text: q.text, conversation_id: q.conversation_id, client_id: q.client_id })
+  if (t.conversation_id && (state.current !== t.conversation_id || !state.messages[t.conversation_id])) await openConversation(t.conversation_id)
+  return t.id
+}
+let flushing = false
+async function flush() {
+  if (flushing) return
+  flushing = true
+  try {
+    while (state.outbox.length && state.link === 'online') {
+      try { await send(state.outbox[0]) } catch (e) { if (e instanceof ApiError && e.status === 0) break; toast(e instanceof Error ? e.message : 'Un mensaje pendiente no se ha enviado.') }
+      const outbox = state.outbox.slice(1); write(OUTBOX, outbox); set({ outbox })
+    }
+  } finally { flushing = false }
+}
+export const unqueue = (id: string) => { const outbox = state.outbox.filter(q => q.client_id !== id); write(OUTBOX, outbox); set({ outbox }) }
+export const decide = (id: string, approve: boolean) => act(api(`/approvals/${id}`, 'POST', { approve }))
+export async function pair(code: string) {
+  const ua = navigator.userAgent, ios = /iPhone|iPad/.test(ua), desktop = ua.includes('JarvisDesktop')
+  await api('/pair', 'POST', { code, name: ios ? 'iPhone' : desktop ? 'Aplicación de Windows' : /Edg/.test(ua) ? 'Edge' : /Firefox/.test(ua) ? 'Firefox' : 'Navegador', kind: ios ? 'iphone' : desktop ? 'desktop' : 'web' })
+  set({ link: 'loading' }); await connect()
+}
+export const BUSY: TaskStatus[] = ['pending', 'planning', 'running', 'awaiting_approval']

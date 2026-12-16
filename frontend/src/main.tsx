@@ -1,0 +1,52 @@
+import { StrictMode, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
+import { Activity, AudioLines, Brain, FolderGit2, ListChecks, Menu, Settings, Users } from 'lucide-react'
+import './index.css'
+import { Core } from './Core'
+import { Home } from './Home'
+import { SettingsView } from './SettingsView'
+import { connect, pair, setNoticeHandler, toast, useStore, wake } from './store'
+import { Btn, Sheet } from './ui'
+import { Agents, Command, Memory, Projects, Systems } from './Views'
+
+const NAV = [
+  ['inicio', 'Inicio', AudioLines, Home], ['centro', 'Centro', ListChecks, Command], ['proyectos', 'Proyectos', FolderGit2, Projects], ['memoria', 'Memoria', Brain, Memory],
+  ['agentes', 'Agentes', Users, Agents], ['sistemas', 'Sistemas', Activity, Systems], ['ajustes', 'Ajustes', Settings, SettingsView],
+] as const
+const here = () => NAV.find(n => n[0] === location.hash.slice(1))?.[0] ?? 'inicio'
+
+function Gate() {
+  const [code, setCode] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
+  const go = async (c: string) => { setBusy(true); setErr(''); try { await pair(c) } catch (e) { setErr((e as Error).message) } setBusy(false) }
+  useEffect(() => { const m = /^#vincular=([\w-]+)$/.exec(location.hash); if (m) { history.replaceState(null, '', location.pathname); void go(m[1]) } }, [])
+  return <div className="gate"><Core mood={busy ? 'thinking' : 'offline'} label="JARVIS" /><h1>Vincula este dispositivo</h1><p style={{ maxWidth: '36ch', color: 'var(--dim)' }}>Pide un código en Ajustes, en un dispositivo ya vinculado, o con scripts\pair.ps1 en el PC.</p>
+    <form onSubmit={e => { e.preventDefault(); void go(code) }}><input value={code} onChange={e => setCode(e.target.value)} aria-label="Código" placeholder="XXXXX-XXXXX" autoComplete="one-time-code" autoCapitalize="characters" maxLength={11} required /><Btn kind="main" type="submit" disabled={busy}>Vincular</Btn>{err && <p role="alert" className="late">{err}</p>}</form></div>
+}
+
+function App() {
+  const link = useStore(s => s.link), pend = useStore(s => s.approvals.length), note = useStore(s => s.toast), node = useStore(s => s.node), at = useStore(s => s.outbox.length), [view, setView] = useState(here), [more, setMore] = useState(false)
+  useEffect(() => { const f = () => { setView(here()); setMore(false) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
+  if (link === 'unpaired') return <><Gate />{note && <div className="toast" role="status">{note}</div>}</>
+  const V = NAV.find(n => n[0] === view)![3]
+  return <MotionConfig reducedMotion="user"><div className="app">
+    <nav className="rail" aria-label="Secciones">{NAV.map(([id, label, Icon], i) => <a key={id} href={'#' + id} className={i > 3 ? 'sec' : ''} aria-current={view === id ? 'page' : undefined}><Icon size={22} strokeWidth={1.6} aria-hidden />{label}{id === 'centro' && pend > 0 && <sup aria-label={`${pend} permisos pendientes`}>{pend}</sup>}</a>)}
+      <a href="#mas" className="more" aria-current={NAV.findIndex(n => n[0] === view) > 3 ? 'page' : undefined} onClick={e => { e.preventDefault(); setMore(true) }}><Menu size={22} strokeWidth={1.6} aria-hidden />Más</a></nav>
+    <main id="main" className={view === 'inicio' ? 'fixed-view' : ''}>{link === 'offline' && <div className="offline" role="status"><span style={{ flex: 1, minWidth: 220 }}>{navigator.onLine ? `No llego a ${node?.name ?? 'tu PC'}. Puede estar apagado o sin conexión.` : 'Este dispositivo no tiene conexión.'} {at ? `${at} ${at === 1 ? 'mensaje' : 'mensajes'} en espera.` : 'Puedes leer lo guardado y dejar mensajes.'}</span><Btn onClick={wake}>Reintentar</Btn></div>}
+      <AnimatePresence mode="wait" initial={false}><motion.div key={view} className="view" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}><V /></motion.div></AnimatePresence></main>
+    <Sheet open={more} title="Más" onClose={() => setMore(false)}>{NAV.slice(4).map(([id, label, Icon]) => <a key={id} href={'#' + id} className="row" style={{ color: 'inherit', textDecoration: 'none' }}><Icon size={20} aria-hidden /><span className="grow">{label}</span></a>)}</Sheet>
+    {note && <div className="toast" role="status">{note}</div>}
+  </div></MotionConfig>
+}
+
+setNoticeHandler(n => {
+  if (n.level === 'approval' && document.visibilityState === 'visible') return
+  if (document.visibilityState === 'visible') toast(n.title)
+  else if ('Notification' in window && Notification.permission === 'granted' && navigator.userAgent.includes('JarvisDesktop')) new Notification(n.title, { body: n.body })
+})
+addEventListener('online', wake)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
+if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js')
+void navigator.storage?.persist?.()
+void connect()
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
