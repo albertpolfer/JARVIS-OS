@@ -317,6 +317,17 @@ def cancel(task_id):
     return True
 
 
+async def forget(conversation_id):
+    """Para lo que esté en marcha en la conversación y la borra del todo."""
+    with db.session() as s:
+        ids = [i for (i,) in s.query(db.Task.id).filter(db.Task.conversation_id == conversation_id)]
+    jobs = [_running[i] for i in ids if i in _running]
+    for j in jobs:
+        j.cancel()
+    await asyncio.gather(*jobs, return_exceptions=True)
+    return await asyncio.to_thread(memory.forget_conversations, [conversation_id])
+
+
 def recover():
     """Tras un reinicio: lo que no llegó a empezar se lanza; lo que quedó a medias se marca como fallido, sin repetirlo."""
     with db.session() as s:

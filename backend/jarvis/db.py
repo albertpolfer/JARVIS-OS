@@ -231,7 +231,7 @@ def init(path=None):
 
     @event.listens_for(engine, "connect")
     def pragmas(con, _):
-        for p in ("journal_mode=WAL", "foreign_keys=ON", "synchronous=NORMAL"):
+        for p in ("journal_mode=WAL", "foreign_keys=ON", "secure_delete=ON", "synchronous=NORMAL"):
             con.execute("PRAGMA " + p)
 
     Base.metadata.create_all(engine)

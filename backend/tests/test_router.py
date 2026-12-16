@@ -41,3 +41,9 @@ def test_unsure_goes_to_claude(text):
 
 def test_missing_date_asks():
     assert "Cuándo" in match("recuérdame llamar", NOW)["reply"]
+
+
+@pytest.mark.parametrize("text,value", [("¿Cuánto es 12 por 12?", 144), ("cuánto es 100 entre 8", 12.5), ("calcula 7 más 5 menos 2", 10), ("cuánto es el 21 por ciento de 300", 63)])
+def test_spoken_sums(text, value):
+    hit = match(text)
+    assert hit["tool"] == "calc" and eval(hit["args"]["expression"]) == pytest.approx(value)

@@ -21,7 +21,7 @@ export interface Device { id: string; name: string; kind: string; last_seen: str
 export interface ToolInfo { name: string; description: string; level: string; private?: boolean; execution?: string }
 export interface Agent { id: string; name: string; role: string; instructions: string; tools: ToolInfo[]; runs: number; last: string | null }
 export interface Metrics { cpu: number; ram: number; ram_used: number; ram_total: number; disk: number; disks: { device: string; total: number; free: number; pct: number }[]; battery: number | null; plugged: boolean | null; uptime: number }
-export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; error: string; voices: string[] }
+export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; error: string; voices: string[]; models: string[] }
 export interface Settings {
   roots: string[]; hosts: string[]; apps: Record<string, string>; auto_supervised: string[]; cloud_private: boolean; claude_enabled: boolean; claude_model: string
   retention_days: number; voice: { reply: boolean; voice: string; speed: number; stt: string; input: number | null; output?: number | null; wake_threshold: number }
@@ -141,7 +141,7 @@ function apply({ type, seq, data }: Ev) {
       break
     }
     case 'conversation': p.conversations = [data, ...out(s.conversations, data.id)]; if (!s.current) { p.current = data.id; void openConversation(data.id) } break
-    case 'conversation.deleted': p.conversations = out(s.conversations, data.id); if (s.current === data.id) p.current = null; break
+    case 'conversation.deleted': p.conversations = out(s.conversations, data.id); p.tasks = s.tasks.filter(t => t.conversation_id !== data.id); p.messages = Object.fromEntries(Object.entries(s.messages).filter(([k]) => k !== data.id)); if (s.current === data.id) p.current = null; break
     case 'task': p.tasks = up(s.tasks, data); break
     case 'task.log': p.logs = { ...s.logs, [data.task_id]: [...(s.logs[data.task_id] || []).filter(l => l.id !== data.id), data] }; break
     case 'approval': p.approvals = data.status === 'pending' ? up(s.approvals, data) : out(s.approvals, data.id); break

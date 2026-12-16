@@ -118,6 +118,33 @@ def search(query="", kind=None, project_id=None, limit=20, shared_only=False, co
     return rows[:limit]
 
 
+def forget_conversations(ids):
+    """Borra conversaciones y todo rastro de su texto: encargos, permisos, avisos y diario de sincronización.
+
+    De la auditoría queda qué herramienta se usó y cuándo, sin los datos. Las copias de seguridad ya hechas no cambian.
+    """
+    ids = set(ids)
+    if not ids:
+        return 0
+    with db.session() as s:
+        n = s.query(db.Conversation).filter(db.Conversation.id.in_(ids)).delete()
+        ts = s.query(db.Task).filter(db.Task.conversation_id.in_(ids)).all()
+        tids = {t.id for t in ts}
+        aps = s.query(db.Approval).filter(db.Approval.task_id.in_(tids)).all()
+        texts = {t.title for t in ts} | {a.reason for a in aps}
+        s.query(db.Notification).filter(db.Notification.body.in_(texts)).delete()
+        s.query(db.Audit).filter(db.Audit.task_id.in_(tids)).update({"args": {}, "detail": ""})
+        for e in s.query(db.Event).all():
+            d = e.data or {}
+            if d.get("id") in ids | tids or d.get("conversation_id") in ids or d.get("task_id") in tids or d.get("body") in texts:
+                s.delete(e)
+        for x in (*aps, *ts):
+            s.delete(x)
+    for i in ids:
+        events.emit("conversation.deleted", {"id": i})
+    return n
+
+
 def purge():
     """Borra memoria de trabajo caducada y conversaciones fuera del plazo elegido."""
     with db.session() as s:
@@ -125,4 +152,7 @@ def purge():
         days = db.get_setting("retention_days")
         if days:
             cut = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="milliseconds")
-            s.query(db.Conversation).filter(db.Conversation.updated < cut).delete()
+            busy = s.query(db.Task.conversation_id).filter(db.Task.status.in_(("pending", "planning", "running", "awaiting_approval")), db.Task.conversation_id.is_not(None))
+            old = [i for (i,) in s.query(db.Conversation.id).filter(db.Conversation.updated < cut, db.Conversation.id.not_in(busy))]
+            s.commit()
+            forget_conversations(old)

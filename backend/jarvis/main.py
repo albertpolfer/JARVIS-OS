@@ -264,8 +264,10 @@ def messages(id_: str, _=D):
 
 
 @app.delete("/api/conversations/{id_}")
-def conversation_delete(id_: str, _=D):
-    return remove(db.Conversation, id_, "conversation.deleted")
+async def conversation_delete(id_: str, _=D):
+    if not await orchestrator.forget(id_):
+        raise HTTPException(404, "No existe.")
+    return {"ok": True}
 
 
 @app.get("/api/tasks/{id_}")

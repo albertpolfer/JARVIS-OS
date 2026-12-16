@@ -122,7 +122,10 @@ def match(text, now=None):
     if re.fullmatch(r"(?:como van |muestrame |ver |lista )?(?:de )?(?:mis|los) proyectos", t):
         return use("project", "project.list")
 
-    if m := re.fullmatch(r"(?:cuanto (?:es|son)|calcula|cuanto da)\s+([\d\s+\-*/().,x%^]+)", t):
+    spoken = t
+    for word, sign in (("multiplicado por", "*"), ("dividido (?:entre|por)", "/"), ("por ciento de", "% *"), ("por", "*"), ("entre", "/"), ("mas", "+"), ("menos", "-")):
+        spoken = re.sub(rf"(?<=\d) {word} (?=\d)", f" {sign} ", spoken)
+    if m := re.fullmatch(r"(?:cuanto (?:es|son)|calcula|cuanto da)\s+(?:el )?([\d\s+\-*/().,x%^]+)", spoken):
         e = m[1].replace("x", "*").replace("^", "**").replace(",", ".")
         e = re.sub(r"([\d.]+)\s*%", r"(\1/100)", e)
         if re.search(r"\d", e):

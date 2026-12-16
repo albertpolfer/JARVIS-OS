@@ -164,3 +164,15 @@ def test_real_tools(api, fake):
         r = wait(api, ask(api, q)["id"], t=60)
         assert r["status"] == "completed", (q, r["error"])
     assert orchestrator._running == {} or True
+
+
+def test_delete_conversation_leaves_no_trace(api, fake):
+    word = "zanahoriaverde"
+    fake.steps = [{"say": f"Escribo {word}.", "done": False, "agent": "developer", "tool": "fs.write", "args_json": '{"path":"z.md","content":"%s"}' % word}]
+    t = ask(api, f"apunta {word} en un archivo")
+    wait(api, t["id"], "awaiting_approval")
+    assert api.delete(f"/api/conversations/{t['conversation_id']}").status_code == 200      # también con el encargo en marcha
+    assert api.get(f"/api/tasks/{t['id']}").status_code == 404
+    with db.session() as s:
+        for table in db.Base.metadata.sorted_tables:
+            assert not [r for r in s.execute(table.select()) if word in str(r)], table.name

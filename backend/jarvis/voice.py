@@ -55,7 +55,8 @@ def status():
         from pathlib import Path
         wake = (Path(base) / "resources/models/hey_jarvis_v0.1.onnx").exists()
     return {"stt": _has("faster_whisper") and stt_ready(), "tts": _has("piper") and voice_path().exists(), "wake": wake and _has("sounddevice"),
-            "state": state, "error": error, "voices": sorted(p.stem for p in (config.MODELS / "piper").glob("*.onnx"))}
+            "state": state, "error": error, "voices": sorted(p.stem for p in (config.MODELS / "piper").glob("*.onnx")),
+            "models": sorted(p.name.rsplit("-", 1)[1] for p in (config.MODELS / "whisper").glob("models--Systran--faster-whisper-*"))}
 
 
 def devices():
@@ -197,7 +198,7 @@ def _listen():
         wake = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=CHUNK, device=cfg.get("input"), callback=feed):
             _set("waiting")
-            noise, cool = collections.deque(maxlen=60), 0.0
+            noise, cool, n, threshold = collections.deque(maxlen=60), 0.0, 0, cfg["wake_threshold"]
             while not _stop.is_set():
                 try:
                     x = q.get(timeout=0.5)
@@ -205,7 +206,10 @@ def _listen():
                     continue
                 noise.append(float(np.sqrt(np.mean(x.astype(np.float32) ** 2))))
                 score = max(wake.predict(x).values())
-                if score < cfg["wake_threshold"] or time.time() < cool:
+                n += 1
+                if n % 25 == 0:         # cada dos segundos, por si Albert cambia la sensibilidad
+                    threshold = db.get_setting("voice")["wake_threshold"]
+                if score < threshold or time.time() < cool:
                     continue
                 _mute.set()             # «Hey Jarvis» también interrumpe la respuesta en curso
                 _set("listening")
