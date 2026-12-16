@@ -1,0 +1,6 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json", "identifier": "flota",
+  "description": "La ventana flotante solo puede cambiar de tamano, arrastrarse, pedir el teclado y abrir el centro de control",
+  "windows": ["flota"], "local": false, "remote": { "urls": ["http://localhost:*"] },
+  "permissions": ["allow-talla", "allow-arrastra", "allow-abre", "allow-foco"]
+}

@@ -151,12 +151,13 @@ async def wundo(a):
 
 class Improve(Args):
     goal: str = Field(min_length=8, max_length=4000, description="Qué quiere notar distinto Albert, con sus ejemplos")
+    title: str = Field(min_length=4, max_length=60, description="La mejora en pocas palabras, por ejemplo: decir la hora al instante")
 
 
 @tool("self.improve", "Cambiar o mejorar al propio JARVIS: lo programa en una copia, lo prueba y, si Albert acepta, se actualiza solo", Improve, describe=lambda a: f"Voy a trabajar en mejorarme: {a.goal[:160]}")
 async def improve(a):
     from .. import work
-    work.launch(a.goal, kind="improve", title="Mejorarme: " + a.goal[:60])
+    work.launch(a.goal, kind="improve", title="Mejorarme: " + a.title)
     return {"text": "En marcha. Trabajo sobre una copia; cuando pase las pruebas, Albert decide si se instala."}
 
 

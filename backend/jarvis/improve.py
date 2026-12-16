@@ -23,7 +23,7 @@ BENCH = ROOT / ".mejoras"
 STATE = config.DATA / "mejora.json"
 FRICTION = config.DATA / "fricciones.jsonl"
 # De esto dependen los permisos y la marcha atrás: si cambia, el sí tiene que ser en la pantalla.
-GUARDED = re.compile(r"^backend/jarvis/(?:gate|door|auth|improve|undo|orchestrator|main|config|proc)\.py$|^backend/jarvis/tools/(?:__init__|desktop|files)\.py$|^backend/jarvis/providers/|^backend/tests/|^scripts/|^desktop/|requirements|package\.json$")
+GUARDED = re.compile(r"^backend/jarvis/(?:gate|door|auth|improve|undo|orchestrator|main|config|proc)\.py$|^backend/jarvis/tools/(?:__init__|desktop|files)\.py$|^backend/jarvis/providers/|^scripts/|^desktop/|requirements|package\.json$")
 
 
 def friction(kind, text):
@@ -122,7 +122,7 @@ async def run(t, scope, j):
         base = int(m[1]) if (m := re.search(r"(\d+) tests? collected", (await asyncio.to_thread(_sh, [python(), "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"], d / "backend"))[1])) else 0
         text = (ROOT / "docs/PROMPT-MEJORA.md").read_text("utf-8").split("---", 1)[-1]
         prompt = (text.replace("{OBJETIVO}", t.prompt).replace("{FRICCIONES}", await asyncio.to_thread(frictions))
-                  + "\n\nEstás en la copia de trabajo. Comprueba todo con `.\\scripts\\check.ps1` desde la raíz: pasa las pruebas y compila la interfaz. No arranques el servicio en el puerto 8787. Usa PowerShell.")
+                  + "\n\nEstás en la copia de trabajo. Comprueba todo con `.\\scripts\\check.ps1` desde la raíz: pasa las pruebas y compila la interfaz. No arranques el servicio en el puerto 8787. `python` ya es el del proyecto. Crea y edita archivos con Write y Edit; para probar algo suelto, escribe un archivo .py en la copia, ejecútalo con `python` y bórralo al final. Los textos de description, en castellano.")
         sid, why = None, ""
         for attempt in range(3):
             said, _, sid = await work.session(t, scope, prompt, cwd=d, trusted=d, system=work.BRIEF, resume=sid, hide=("self.improve", "work.start", "work.undo", "screen.act", "pc.open"), effort="high")
@@ -141,7 +141,9 @@ async def run(t, scope, j):
         if git("status", "--porcelain", cwd=d):
             git("-c", "user.name=JARVIS", "-c", "user.email=jarvis@localhost", "commit", "-q", "-m", f"Mejora: {t.title.removeprefix('Mejorarme: ')}", cwd=d)
         files = git("diff", "--name-only", start, "HEAD", cwd=d).splitlines()
-        touchy = [f for f in files if GUARDED.search(f)]
+        # Añadir pruebas es bueno; quitar o cambiar las que había tiene que verlo Albert.
+        fewer = {r.split("\t")[2] for r in git("diff", "--numstat", start, "HEAD", "--", "backend/tests", cwd=d).splitlines() if r.split("\t")[1] != "0"}
+        touchy = [f for f in files if GUARDED.search(f) or f in fewer]
         door = Door(d)
         door.turn(t.id, scope=scope)
         ap = await door.ask(f"Tengo lista una mejora: {said[:500]} {why} " + (f"Cambia partes delicadas ({', '.join(Path(f).name for f in touchy[:4])}), así que confírmalo en la pantalla." if touchy else "¿La instalo? Me reinicio en unos segundos."),
@@ -172,7 +174,7 @@ def _stop():
     try:
         p = psutil.Process(pid)
         if "jarvis" in " ".join(p.cmdline()):
-            proc.kill_tree(pid)
+            proc.kill_tree(pid, spare_me=True)
             p.wait(15)
     except psutil.Error:
         pass

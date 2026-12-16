@@ -36,15 +36,19 @@ export interface State {
   tasks: Task[]; logs: Record<string, TaskLog[]>; approvals: Approval[]; todos: Todo[]; projects: Project[]; schedules: Schedule[]; notifications: Notice[]; devices: Device[]
   agents: Agent[]; metrics: Metrics | null; claude: { ready: boolean; state: string; text: string } | null; voice: VoiceInfo | null; settings: Settings | null
   outbox: Queued[]; memoryRev: number; toast: string | null
+  /** Respuestas que aún se están escribiendo, por encargo. */
+  drafts: Record<string, { text: string; doing: string | null }>
 }
 
+/** Esta página es la ventana flotante del PC. */
+export const FLOAT = location.search === '?flota'
 const CACHE = 'jarvis.cache', OUTBOX = 'jarvis.outbox'
 const read = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) || '') as T } catch { return d } }
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* sin espacio: solo se pierde la copia sin conexión */ } }
 
 const blank: State = {
   link: 'loading', seq: 0, me: '', node: null, conversations: [], messages: {}, current: null, tasks: [], logs: {}, approvals: [], todos: [], projects: [], schedules: [],
-  notifications: [], devices: [], agents: [], metrics: null, claude: null, voice: null, settings: null, outbox: read<Queued[]>(OUTBOX, []), memoryRev: 0, toast: null,
+  notifications: [], devices: [], agents: [], metrics: null, claude: null, voice: null, settings: null, outbox: read<Queued[]>(OUTBOX, []), memoryRev: 0, toast: null, drafts: {},
 }
 let state: State = { ...blank, ...read<Partial<State>>(CACHE, {}), link: 'loading' }
 const subs = new Set<() => void>()
@@ -55,6 +59,7 @@ export function set(p: Partial<State>) {
   subs.forEach(f => f())
   clearTimeout(saveTimer)
   saveTimer = window.setTimeout(() => {
+    if (FLOAT) return       // comparte almacén con el centro de control: solo guarda uno
     if (state.link !== 'online') return
     const { node, conversations, messages, current, tasks, todos, projects, schedules, agents } = state
     const keep = Object.fromEntries(conversations.slice(0, 10).filter(c => messages[c.id]).map(c => [c.id, messages[c.id].slice(-60)]))
@@ -145,7 +150,8 @@ function apply({ type, seq, data }: Ev) {
     }
     case 'conversation': p.conversations = [data, ...out(s.conversations, data.id)]; if (!s.current) { p.current = data.id; void openConversation(data.id) } break
     case 'conversation.deleted': p.conversations = out(s.conversations, data.id); p.tasks = s.tasks.filter(t => t.conversation_id !== data.id); p.messages = Object.fromEntries(Object.entries(s.messages).filter(([k]) => k !== data.id)); if (s.current === data.id) p.current = null; break
-    case 'task': p.tasks = up(s.tasks, data); break
+    case 'draft': p.drafts = { ...s.drafts, [data.task_id]: { text: data.text, doing: data.doing } }; break
+    case 'task': p.tasks = up(s.tasks, data); if (data.finished && s.drafts[data.id]) { p.drafts = { ...s.drafts }; delete p.drafts[data.id] } break
     case 'task.log': p.logs = { ...s.logs, [data.task_id]: [...(s.logs[data.task_id] || []).filter(l => l.id !== data.id), data] }; break
     case 'approval': p.approvals = data.status === 'pending' ? up(s.approvals, data) : out(s.approvals, data.id); break
     case 'todo': p.todos = up(s.todos, data); break

@@ -72,7 +72,7 @@ async def lifespan(app):
 app = FastAPI(title="JARVIS OS", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 D = Depends(auth.require)
 _jobs: set = set()
-CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; connect-src 'self'; "
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost; "
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 

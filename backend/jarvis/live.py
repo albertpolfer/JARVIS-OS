@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from . import db, events, mind, orchestrator, router, tools, voice, work
 from .door import Free
 from .providers import ProviderError, claude
-from .tools import ToolError
+from .tools import REGISTRY, ToolError
 
 IDLE = 90               # segundos de silencio antes de colgar y cerrar el micrófono
 YES = re.compile(r"^(?:(?:si|vale|claro|venga|ok|okay|de acuerdo|adelante|sigue adelante|hazlo|dale|perfecto|por supuesto|permitido|te dejo|confirmo|confirmado)\b[ ,.]*)+(?:(?:hazlo|adelante|por favor|jarvis)[ ,.]*)*$")
@@ -278,6 +278,14 @@ class Talk:
                     break
                 await asyncio.sleep(0.1)
             return await self.close()
+        # Una pregunta rápida mientras Claude trabaja («¿qué hora es?») se contesta aparte, sin parar el encargo.
+        if waiting and time.time() - self.turn_at > 3 and (hit := router.match(text)) and ("reply" in hit or REGISTRY[hit["tool"]].level == tools.AUTO):
+            try:
+                said = hit.get("reply") or (await tools.execute(hit["tool"], hit["args"], agent=hit["agent"], task_id=self.task["id"]))["text"]
+            except ToolError as e:
+                said = str(e)
+            self.notes.append(f"Mientras trabajabas, Albert: {text} / JARVIS: {said[:300]}")
+            return self.say(said[:300])
         # Si sigue hablando antes de que yo haya dicho nada, es la misma petición.
         unfinished = self.turn and not self.turn.done() and not self.started and time.time() - self.turn_at < 4
         previous = self.turn_text

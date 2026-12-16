@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-abre"
+description = "Enables the abre command without any pre-configured scope."
+commands.allow = ["abre"]
+
+[[permission]]
+identifier = "deny-abre"
+description = "Denies the abre command without any pre-configured scope."
+commands.deny = ["abre"]

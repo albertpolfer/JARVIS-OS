@@ -1,6 +1,6 @@
 /** Conversación de voz: micrófono siempre abierto mientras dura, respuesta frase a frase y posibilidad de interrumpir. Todo el audio se procesa en el PC. */
 import { useSyncExternalStore } from 'react'
-import { api, get, openConversation, set as setStore, toast, type Visual } from './store'
+import { api, FLOAT, get, openConversation, set as setStore, toast, type Visual } from './store'
 
 export type Phase = 'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'approval'
 export interface Live { phase: Phase; you: string; partial: boolean; jarvis: string; doing: string; visual: Visual | null }
@@ -115,10 +115,9 @@ export function hush() {
   if (!ws && live.phase === 'speaking') { silence(); cancelAnimationFrame(raf); level.value = 0; put({ phase: 'idle' }) }
 }
 
-/** «Hey Jarvis»: solo abre la conversación la ventana del propio PC. */
+/** «Hey Jarvis»: solo abre la conversación la ventana flotante del propio PC. */
 export function called() {
-  if (!navigator.userAgent.includes('JarvisDesktop') || live.phase !== 'idle') return
-  location.hash = 'inicio'
+  if (!FLOAT || live.phase !== 'idle') return
   void start().catch(e => toast((e as Error).message))
 }
 export const follow = (id: string) => { if (ws && get().current !== id) { setStore({ current: id }); void openConversation(id) } }

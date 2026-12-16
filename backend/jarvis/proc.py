@@ -8,10 +8,15 @@ import psutil
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def kill_tree(pid):
+def kill_tree(pid, spare_me=False):
+    """Cierra un programa y todo lo que haya lanzado. Con `spare_me`, salvo a quien lo pide, aunque lo lanzara él."""
     try:
         p = psutil.Process(pid)
         procs = [*p.children(recursive=True), p]
+        if spare_me:
+            me = psutil.Process()
+            keep = {x.pid for x in (me, *me.parents(), *me.children(recursive=True))} - {pid}
+            procs = [x for x in procs if x.pid not in keep]
     except psutil.Error:
         return
     for x in procs:

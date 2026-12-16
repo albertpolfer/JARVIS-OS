@@ -27,7 +27,7 @@ export function Home() {
     <Core mood={mood} label={m ? `${line}. CPU ${Math.round(m.cpu)} %, RAM ${Math.round(m.ram)} %, disco ${Math.round(m.disk)} %.` : line} />
     <div className="home-f">
       {s.approvals.map(a => <Permit key={a.id} a={a} />)}
-      {on && <div className="said"><p className={v.partial ? 'you soft' : 'you'}>{v.you || 'Habla cuando quieras. Puedes interrumpirme.'}</p>{v.jarvis && <p className="he">{v.jarvis}</p>}{v.visual && <Show v={v.visual} />}</div>}
+      {on && <div className="said">{v.visual ? <Show v={v.visual} /> : v.phase === 'listening' && <p className="you">Habla cuando quieras. Puedes interrumpirme.</p>}</div>}
       {!s.approvals.length && !on && <div className="idle-only">
         {busy[0] ? <a className="row" href="#centro" style={{ textDecoration: 'none', color: 'inherit' }}><span>{busy[0].title}<small>{s.logs[busy[0].id]?.at(-1)?.text ?? STATUS[busy[0].status]}</small></span><span className="tag go">{WHERE[busy[0].execution]}</span></a> : null}
         {next ? <a className="row" href="#centro" style={{ textDecoration: 'none', color: 'inherit' }}><span>{next.title}<small>Tu próxima tarea</small></span><span className="tag">{next.due!.split('-').reverse().slice(0, 2).join('/')}</span></a> : null}
@@ -71,7 +71,8 @@ function Talk({ onTyping }: { onTyping: (v: boolean) => void }) {
       {!list?.length && !queued.length && <div className="empty"><p>Pídeme algo con tus palabras. Por ejemplo:</p><div className="acts" style={{ marginTop: 12 }}>{['¿Cómo va el PC?', 'Recuérdame mañana a las 9 ', '¿Qué tengo pendiente?', 'Investiga '].map(x => <Btn key={x} onClick={() => x.endsWith(' ') ? (setText(x), box.current?.focus()) : void send(x)}>{x.trim()}</Btn>)}</div></div>}
       {list?.map(m => <article key={m.id} className={`msg ${m.role}`}>{m.role === 'user' ? <p style={{ whiteSpace: 'pre-wrap' }}>{m.text}</p> : <><Rich text={m.text} /><Show v={m.data} />
         <footer><span>{ago(m.created)}</span>{s.voice?.tts && <Btn kind="bare" onClick={() => speak(m.text).catch(e => toast(e.message))}><Volume2 size={16} />Escuchar</Btn>}</footer></>}</article>)}
-      {busy.filter(t => t.status !== 'awaiting_approval').map(t => <div key={t.id} className="live" role="status"><span style={{ flex: 1 }}>{s.logs[t.id]?.at(-1)?.text ?? STATUS[t.status]}</span><Btn kind="bare" onClick={() => act(api(`/tasks/${t.id}/cancel`, 'POST'))}>Parar</Btn></div>)}
+      {busy.filter(t => s.drafts[t.id]?.text).map(t => <article key={t.id} className="msg assistant"><Rich text={s.drafts[t.id].text} /></article>)}
+      {busy.filter(t => t.status !== 'awaiting_approval').map(t => <div key={t.id} className="live" role="status"><span style={{ flex: 1 }}>{s.drafts[t.id]?.doing ?? s.logs[t.id]?.at(-1)?.text ?? STATUS[t.status]}</span><Btn kind="bare" onClick={() => act(api(`/tasks/${t.id}/cancel`, 'POST'))}>Parar</Btn></div>)}
       {queued.map(q => <article key={q.client_id} className="msg user" style={{ opacity: .75 }}><p>{q.text}</p><footer>Se enviará cuando tu PC esté disponible<Btn kind="bare" onClick={() => unqueue(q.client_id)}>Quitar</Btn></footer></article>)}
       <div ref={end} />
     </div>

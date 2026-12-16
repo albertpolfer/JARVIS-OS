@@ -105,7 +105,9 @@ class Live:
             self.cfg.write_text(json.dumps({"mcpServers": {"jarvis": {"type": "http", "url": f"http://127.0.0.1:{config.PORT}/mcp", "alwaysLoad": True, "headers": {"Authorization": f"Bearer {self.token}"}}}}))
             env = {k: v for k, v in os.environ.items() if k.upper() not in _drop()} | {"MCP_TOOL_TIMEOUT": "1900000", "ENABLE_TOOL_SEARCH": "true", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
             base = Path(sys.base_prefix)      # «python» en Windows puede ser el acceso directo de la tienda: se pone delante el de verdad
-            env["PATH"] = os.pathsep.join([str(base), str(base / "Scripts"), env.get("PATH") or env.get("Path", "")])
+            env = {k: v for k, v in env.items() if not k.upper().startswith("JARVIS_")}      # lo que pruebe no debe tocar los datos de verdad
+            venv = next((v for v in (cwd / ".venv/Scripts", cwd / "backend/.venv/Scripts", *([config.ROOT / ".venv/Scripts"] if cwd.parent.name == ".mejoras" else [])) if v.is_dir()), None)
+            env["PATH"] = os.pathsep.join([*([str(venv)] if venv else []), str(base), str(base / "Scripts"), env.get("PATH") or env.get("Path", "")])
             session = ["--resume", self.session or self.resume, *(["--fork-session"] if not self.session else [])] if self.session or self.resume else [] if self.keep else ["--no-session-persistence"]
             self.p = await asyncio.create_subprocess_exec(
                 executable(), "-p", "--mcp-config", str(self.cfg), "--setting-sources", "", "--disable-slash-commands", *session,

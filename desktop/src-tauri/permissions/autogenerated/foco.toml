@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-foco"
+description = "Enables the foco command without any pre-configured scope."
+commands.allow = ["foco"]
+
+[[permission]]
+identifier = "deny-foco"
+description = "Denies the foco command without any pre-configured scope."
+commands.deny = ["foco"]

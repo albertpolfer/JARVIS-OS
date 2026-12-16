@@ -4,9 +4,10 @@ import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { Activity, AudioLines, Brain, FolderGit2, ListChecks, Menu, Settings, Users } from 'lucide-react'
 import './index.css'
 import { Core } from './Core'
+import { Float } from './Float'
 import { Home } from './Home'
 import { SettingsView } from './SettingsView'
-import { connect, pair, setCallHandler, setNoticeHandler, toast, useStore, wake } from './store'
+import { connect, FLOAT, pair, setCallHandler, setNoticeHandler, toast, useStore, wake } from './store'
 import { Btn, Sheet } from './ui'
 import { called } from './voice'
 import { Agents, Command, Memory, Projects, Systems } from './Views'
@@ -42,13 +43,14 @@ function App() {
 
 setNoticeHandler(n => {
   if (n.level === 'approval' && document.visibilityState === 'visible') return
+  if (FLOAT) { if (n.level !== 'approval') toast(n.body ? `${n.title}. ${n.body}`.slice(0, 220) : n.title); return }
   if (document.visibilityState === 'visible') toast(n.title)
-  else if ('Notification' in window && Notification.permission === 'granted' && navigator.userAgent.includes('JarvisDesktop')) new Notification(n.title, { body: n.body })
 })
 setCallHandler(called)
 addEventListener('online', wake)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js')
+if (FLOAT) document.documentElement.classList.add('flotante')
+else if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js')
 void navigator.storage?.persist?.()
 void connect()
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode>{FLOAT ? <Float /> : <App />}</StrictMode>)
