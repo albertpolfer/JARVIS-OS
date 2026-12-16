@@ -23,7 +23,7 @@ if (-not (Test-Path $Py)) {
     if (-not $v) { winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements; $v = '3.12' }
     Invoke-Checked 'Creo el entorno de Python' { & py "-$v" -m venv "$Root\.venv" }
 }
-Invoke-Checked 'Dependencias del servicio' { & $Py -m pip install -q --disable-pip-version-check -r "$Root\backend\requirements.txt" -r "$Root\backend\requirements-dev.txt" }
+Invoke-Checked 'Dependencias del servicio' { & $Py -m pip install -q --disable-pip-version-check -c "$Root\backend\constraints.txt" -r "$Root\backend\requirements.txt" -r "$Root\backend\requirements-dev.txt" }
 Push-Location "$Root\frontend"
 try {
     Invoke-Checked 'Dependencias de la interfaz' { & npm.cmd ci --no-fund --no-audit --loglevel=error }
