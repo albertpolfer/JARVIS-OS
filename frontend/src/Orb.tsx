@@ -45,7 +45,7 @@ export function Orb({ mood, jobs }: { mood: Mood; jobs: number }) {
     const tick = (t: number) => {
       draw(t)
       const { mood: m, jobs: n } = now.current
-      if (m === 'idle' || m === 'offline') timer = window.setTimeout(() => { raf = requestAnimationFrame(tick) }, open > 0.02 ? 16 : n ? 60 : 125)
+      if (m === 'idle' || m === 'offline') timer = window.setTimeout(() => { raf = requestAnimationFrame(tick) }, open > 0.02 ? 16 : n ? 80 : 250)
       else raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)

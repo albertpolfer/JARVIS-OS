@@ -36,3 +36,14 @@ A 16/12/2026. Probado en un portátil con Windows 11 y 16 GB de RAM, no en el PC
 - Cifrado de la base de datos.
 - Instalador firmado. Windows puede avisar al abrir la app por primera vez.
 - Varios PC a la vez: hay un solo PC principal.
+
+## Versión 3 (17/12/2026)
+- **Cerebro único** (`mind.py`): una sesión de Claude por conversación, igual para voz y texto, con acceso a Gmail, Microsoft 365 (lectura), Drive, chats de Claude Code, tus notas y la web.
+- **Permisos** (`gate.py`, `psast.py`, `door.py`): PowerShell se analiza con el analizador del propio PowerShell; solo mirar pasa sin preguntar, y lo demás pregunta con una frase clara. Lo delicado se confirma solo en pantalla.
+- **Trabajos y deshacer** (`work.py`, `undo.py`): cada encargo sobre un proyecto hace copia antes y se puede deshacer con «deshaz lo último».
+- **Automejora** (`improve.py`, `docs/PROMPT-MEJORA.md`): trabaja en una copia, pasa pruebas, pide tu sí, se instala y vuelve atrás sola si no arranca. Probada de principio a fin y quitándola.
+- **Ventana flotante**: esfera de 84 px siempre encima; clic para hablar, botón derecho para escribir, Ctrl+Alt+J y Ctrl+Alt+K. Al hablar no enseña transcripción.
+- **Voz**: oído FastConformer en español (un tercio menos de fallos), respuesta en unos 1,7 s, se calla en menos de 1 s.
+- **Consumo en reposo** (medido 17/12): unos 1,0 GB de RAM entre servicio y ventana, y unos 5 % de un núcleo; la esfera dibuja 4 imágenes por segundo cuando no pasa nada.
+- **Sin probar**: micrófono y altavoz reales, eco con altavoces, agenda/Teams/borradores con Claude real, iPhone, Tailscale, PC de casa.
+Ver `docs/HOJA-DE-RUTA.md` para lo que falta.
