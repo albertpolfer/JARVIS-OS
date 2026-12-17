@@ -281,6 +281,9 @@ class Talk:
                 a, self.approval = self.approval, None
                 orchestrator.decide(a["id"], bool(YES.match(t)), f"{self.device.name}, de palabra")
                 return
+            if (quick := router.match(text)) and "reply" in quick and quick["reply"] and "Cuándo" not in quick["reply"]:
+                self.say(quick["reply"])        # una pregunta suelta no cancela el permiso que espera
+                return
             if self.task and self.approval["task_id"] == self.task["id"]:
                 orchestrator.decide(self.approval["id"], False, f"{self.device.name}, cambió de tema")
             self.approval = None        # el permiso de un trabajo en segundo plano sigue esperando en pantalla
