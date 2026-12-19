@@ -33,3 +33,21 @@ Pedido por Albert: probar una voz más natural. Medida (8 frases, devueltas al o
 - Velocidad por defecto 1,0. `tests/test_voz.py` cubre la elección y la reserva (4 pruebas pasadas en Linux, sin Windows).
 - **No se tocó** `gate.py`, `door.py` ni ningún permiso.
 - Sin probar: Windows, altavoz real, latencia desde casa, MP3 en la ventana de Tauri (usa `decodeAudioData`, que lo admite).
+
+## 19/12/2026 · Navegador propio y menos preguntas
+
+Pedido por Albert: que sepa manejar el navegador y las aplicaciones, y que no pregunte por cualquier cosa.
+
+**Navegador** (`tools/browser.py`): `browser_go`, `browser_read`, `browser_click`, `browser_type`, `browser_close`. Edge con un perfil aparte (`data/browser`, sin tus sesiones ni contraseñas). Devuelve el texto de la página y una lista numerada de lo que se puede pulsar.
+- Mirar es libre; pulsar y escribir preguntan, salvo que se pongan en `auto_supervised`.
+- Solo https público: no abre archivos, `localhost` ni la red de casa. Nunca escribe en campos de contraseña.
+- Si en el turno se ha leído algo de fuera (correo, web), abrir una web nueva se confirma.
+- Probado en Linux con Chromium sin interfaz y una página local: abrir, escribir, bloquear contraseña, pulsar un enlace. `tests/test_navegador.py` (17 pruebas del navegador y la voz, pasadas en Linux).
+- Aplicaciones: ya existían `pc_open`, `pc_window`, `screen_see` y `screen_act`; no se han cambiado.
+
+**Menos preguntas** (toca `gate.py` y `door.py`, que son zona protegida; Albert lo pidió expresamente):
+- Más webs de documentación de confianza (Python, Node, React, Tauri, FastAPI, Microsoft, Playwright…). La consulta larga o desconocida sigue preguntando; comprobado con `gate.judge`.
+- El «sí» a escribir en una carpeta se recuerda 30 días (máximo 50), no solo durante la conversación. Solo carpetas (`escribir:`), nunca lo que exige confirmación en pantalla.
+- Siguen igual: borrar, instalar, enviar, credenciales, órdenes delicadas, sistemas de clientes.
+
+**Sin probar:** Edge real en Windows (`channel="msedge"`), la ventana del navegador en pantalla, el dictado de nombres de botones, y las pruebas de `backend/tests` completas (solo corren en Windows).

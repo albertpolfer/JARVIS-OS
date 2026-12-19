@@ -197,7 +197,7 @@ def _shell(a, cwd, granted, trusted):
     return Verdict(ASK, (f"Esto va a {hint}: {what}." if hint and what else f"Esto va a {hint}." if hint else f"Quiero ejecutar esto en el PC: {what or 'una orden'}.") + " ¿Lo hago?")
 
 
-TRUSTED_WEB = re.compile(r"(?:^|\.)(?:learn\.microsoft\.com|wikipedia\.org|github\.com|raw\.githubusercontent\.com|pypi\.org|npmjs\.com|stackoverflow\.com|developer\.mozilla\.org|python\.org|docs\.anthropic\.com|boe\.es|aemet\.es)$")
+TRUSTED_WEB = re.compile(r"(?:^|\.)(?:learn\.microsoft\.com|wikipedia\.org|github\.com|raw\.githubusercontent\.com|pypi\.org|npmjs\.com|stackoverflow\.com|developer\.mozilla\.org|python\.org|docs\.anthropic\.com|boe\.es|aemet\.es|docs\.python\.org|nodejs\.org|react\.dev|tauri\.app|fastapi\.tiangolo\.com|support\.microsoft\.com|techcommunity\.microsoft\.com|azure\.microsoft\.com|learn\.microsoft\.com|devblogs\.microsoft\.com|developer\.chrome\.com|playwright\.dev|sherpa-onnx\.github\.io|huggingface\.co)$")
 
 
 def _web(url, seen):

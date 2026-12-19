@@ -169,3 +169,10 @@ def test_audit_records_denials():
         run(tools.execute("no.existe", {}, agent="core"))
     with db.session() as s:
         assert s.query(db.Audit).filter_by(tool="no.existe", outcome="denied").count() == 1
+
+
+def test_web_de_documentacion_pasa_y_el_resto_pregunta():
+    from jarvis import gate
+    assert gate.judge("WebFetch", {"url": "https://docs.python.org/3/library/json.html"}, cwd=".").do == gate.ALLOW
+    assert gate.judge("WebFetch", {"url": "https://evil.example/?d=" + "x" * 100}, cwd=".").do == gate.ASK
+    assert gate.judge("WebFetch", {"url": "https://docs.python.org/?" + "x" * 100}, cwd=".").do == gate.ASK

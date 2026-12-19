@@ -5,6 +5,7 @@ Por aquí pasan dos cosas: las herramientas propias de JARVIS y cada permiso que
 import asyncio
 import json
 import secrets
+import time
 
 from pydantic import BaseModel
 
@@ -14,7 +15,7 @@ from .tools import ALWAYS, REGISTRY, SUPERVISED, NeedsApproval, ToolError, audit
 # Lo que Claude ya hace mejor con sus herramientas (archivos, Git, PowerShell, web) no se repite aquí.
 NATIVE = ["system.status", "system.processes", "azure.query", "todo.create", "todo.list", "todo.done", "reminder.create", "schedule.create", "project.list",
           "recall.search", "recall.chats", "recall.read", "memory.learn", "skill.find", "pc.open", "pc.windows", "pc.window", "pc.volume", "pc.media", "pc.brightness",
-          "screen.see", "screen.act", "work.start", "work.list", "work.stop", "work.undo", "self.improve", "self.rollback"]
+          "screen.see", "screen.act", "browser.go", "browser.read", "browser.click", "browser.type", "browser.close", "work.start", "work.list", "work.stop", "work.undo", "self.improve", "self.rollback"]
 SHOW = {"name": "mostrar", "description": "Enseñar a Albert en pantalla una tabla (table), barras (bars) o pasos (steps) mientras lo resumes de palabra.",
         "inputSchema": {"type": "object", "required": ["type"], "properties": {
             "type": {"type": "string", "enum": ["table", "bars", "steps"]}, "title": {"type": "string"}, "unit": {"type": "string"}, "columns": {"type": "array", "items": {"type": "string"}},
@@ -22,8 +23,23 @@ SHOW = {"name": "mostrar", "description": "Enseñar a Albert en pantalla una tab
             "items": {"type": "array", "items": {"type": "object", "required": ["label"], "properties": {"label": {"type": "string"}, "value": {"type": "number"}, "detail": {"type": "string"}}}}}}}
 PERMIT = {"name": "permiso", "description": "Uso interno de Claude Code.", "inputSchema": {"type": "object", "properties": {"tool_name": {"type": "string"}, "input": {"type": "object"}, "tool_use_id": {"type": "string"}}}}
 # Si en este turno se ha leído algo de fuera (correos, webs), estas acciones se confirman: el texto leído no puede ordenarlas.
-WARY = {"work.start", "self.improve", "memory.learn", "schedule.create", "pc.open"}
+WARY = {"work.start", "self.improve", "memory.learn", "schedule.create", "pc.open", "browser.go"}
 doors: dict[str, "Door"] = {}
+
+
+GRANTS = 30 * 86400     # el sí a escribir en una carpeta se recuerda 30 días
+
+
+def _remembered():
+    """Carpetas en las que Albert ya dijo que sí a escribir, para no repetir la pregunta en cada conversación."""
+    now = time.time()
+    return {k for k, t in (db.get_setting("granted") or {}).items() if now - t < GRANTS and k.startswith("escribir:")}
+
+
+def _remember(key):
+    now = time.time()
+    keep = {k: t for k, t in (db.get_setting("granted") or {}).items() if now - t < GRANTS}
+    db.set_setting("granted", dict(sorted({**keep, key: now}.items(), key=lambda kv: kv[1])[-50:]))
 
 
 class _Args(BaseModel):
@@ -60,7 +76,7 @@ class Door:
         self.token = secrets.token_urlsafe(32)
         self.cwd, self.trusted, self.hide = str(cwd), trusted, set(hide)
         self.task_id, self.hear, self.scope = None, Hear(), Free()
-        self.granted, self.seen, self.tainted = set(), set(), False
+        self.granted, self.seen, self.tainted = _remembered(), set(), False
         self.asking = asyncio.Lock()        # una pregunta cada vez
         doors[self.token] = self
 
@@ -96,6 +112,8 @@ class Door:
             ok = bool(await self.ask(v.text, v.level, f"claude.{tool}", args))
             if ok and v.key:
                 self.granted.add(v.key)
+                if v.key.startswith("escribir:") and v.level == SUPERVISED:
+                    _remember(v.key)
         audit(self.task_id, "core", f"claude.{tool}", args, "ok" if ok else "denied", v.text)
         if not ok:
             return {"behavior": "deny", "message": v.text if v.do == gate.DENY else "Albert ha dicho que no. No lo intentes por otro camino."}

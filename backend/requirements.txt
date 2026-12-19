@@ -11,3 +11,4 @@ tzlocal>=5
 uiautomation>=2,<3
 pycaw>=20240210
 pillow>=11
+playwright>=1.45,<2

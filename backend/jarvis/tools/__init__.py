@@ -140,4 +140,4 @@ def bars(items, unit="", maximum=None, title=""):
 
 
 def load():
-    from . import assist, cloud, desktop, dev, files, personal, system  # noqa: F401
+    from . import assist, browser, cloud, desktop, dev, files, personal, system  # noqa: F401
