@@ -8,7 +8,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from sqlalchemy import select
 
-from . import db, events, memory, notify
+from . import db, events, memory, notify, vault_sync
 
 _s: AsyncIOScheduler | None = None
 _loop = None
@@ -119,12 +119,18 @@ async def _guardian():
             notify.send(title, body, "warning")
 
 
+async def _vault():
+    if await asyncio.to_thread(vault_sync.sync) not in ("al día", "desactivado"):
+        events.emit("vault.sync", {}, persist=False)
+
+
 def start():
     global _s, _loop
     _loop = asyncio.get_running_loop()
     _s = AsyncIOScheduler()
     _s.start()
     _s.add_job(_guardian, "interval", minutes=5, id="guardian", next_run_time=datetime.now().astimezone() + timedelta(seconds=30))
+    _s.add_job(_vault, "interval", minutes=10, id="vault", next_run_time=datetime.now().astimezone() + timedelta(seconds=20))
     _s.add_job(lambda: memory.purge(), "interval", hours=12, id="purge", next_run_time=datetime.now().astimezone() + timedelta(minutes=2))
     now = datetime.now().astimezone()
     with db.session() as s:

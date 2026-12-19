@@ -66,3 +66,11 @@ Copia de seguridad: rama `backup/pre-neural-interface` y etiqueta local `pre-neu
 **Comprobado** con Chromium sin interfaz contra un backend de pruebas con audio sintetizado real: reposo, escucha, pensando, habla (las barras cambian entre fotogramas con el audio), ejecución con pasos reales, permiso pendiente, apertura y movimiento de módulos, persistencia, 1440×900, 1280×800, 1024×640 y móvil 390×844; las vistas Centro y Sistemas siguen funcionando; sin errores de consola.
 
 **No comprobado:** Windows ni la ventana de Tauri reales; consumo de CPU/GPU medido; micrófono real; Browser Control con el navegador de verdad (solo lista acciones, no hay vista previa ni pestañas: el backend no las expone); Communications no tiene bandeja de correo propia, solo avisos y consultas; el modo «Mission Control» es una vista de la app, no una ventana flotante aparte.
+
+## 19/12/2026 · Memoria (megamind) sincronizada con GitHub
+
+`vault_sync.py`: cada 10 minutos y a los 20 segundos de arrancar, si el vault (`Desktop\MegaMind` o el ajuste `vault`) es un repositorio de Git con remoto: guarda lo que haya cambiado en un commit («Notas de JARVIS: n archivos»), trae lo nuevo con `pull --rebase --autostash` y sube lo pendiente.
+- Nunca fuerza nada. Si hay un conflicto, deshace el intento, no toca tus notas y avisa (una vez cada 6 horas).
+- No sube archivos que parezcan credenciales (las mismas reglas del portero); se quedan en el PC.
+- Se apaga poniendo `vault_sync` a `false` en los ajustes.
+- Probado en Linux con repositorios locales (`tests/test_vault.py`: subir, no subir `.env`, traer, conflicto sin pérdida, carpeta sin Git). Sin probar: tus credenciales de GitHub en Windows, que Git no pida contraseña en segundo plano (si pide, falla y avisa).
