@@ -23,7 +23,7 @@ DEFAULTS = {
     "claude_enabled": True,
     "claude_model": "sonnet",
     "retention_days": 90,           # 0 = conservar siempre
-    "voice": {"reply": False, "voice": "supertonic-8", "speed": 1.1, "model": "sonnet",
+    "voice": {"reply": False, "voice": "edge-alvaro", "speed": 1.0, "model": "sonnet",
               "input": None, "wake_threshold": 0.5},
     "guardian": {"enabled": True, "disk_free_pct": 10, "ram_pct": 92},
     "reduced_glow": False,

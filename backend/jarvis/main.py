@@ -575,7 +575,7 @@ def _settings():
 
 class VoiceCfg(BaseModel):
     reply: bool = False
-    voice: str = Field("supertonic-8", pattern=r"^[\w-]{3,60}$")
+    voice: str = Field("edge-alvaro", pattern=r"^[\w-]{3,60}$")
     model: Literal["haiku", "sonnet", "opus"] = "sonnet"
     speed: float = Field(1.0, ge=0.5, le=2)
     input: int | None = None

@@ -2,3 +2,4 @@ sherpa-onnx>=2,<3
 openwakeword>=0.6,<1
 sounddevice>=0.5,<1
 onnxruntime>=1.19
+edge-tts>=7,<8

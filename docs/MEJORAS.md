@@ -23,3 +23,13 @@ Con 2 pasos, a velocidad 1,1, llegó al 26–32 % en dos voces. Las frases corta
 **Sin probar:** no se ha probado en Windows ni con micrófono ni altavoz reales (esta sesión corrió en Linux; el servicio entero solo arranca en Windows). Las pruebas de `backend/tests` no se pudieron ejecutar. Piper es_ES (davefx, sharvard, carlfm) no se pudo probar con sherpa-onnx 2.0.4: no genera sin frontend de fonemas.
 
 **Sigue mal / siguiente:** voz más natural (probar otro modelo en español de España), medir tokens por turno, probar el eco con altavoces.
+
+## 19/12/2026 · Voz online natural (Edge TTS) con reserva local
+
+Pedido por Albert: probar una voz más natural. Medida (8 frases, devueltas al oído en español): Edge Álvaro 2,6 % de palabras falladas y 0,87 s hasta el primer sonido; Elvira 3,4 % y 0,48 s; local (4 pasos) 5 % y unos 0,3 s.
+
+- `voice.py`: voces `edge-alvaro` (por defecto) y `edge-elvira`, vía `edge-tts` (gratis, sin clave). Si no hay internet o falla, habla la voz local `supertonic-8`. Las voces locales siguen en la lista.
+- **Privacidad:** con una voz online, el texto de cada respuesta sale del PC hacia Microsoft. Elegir una voz «(local)» en Ajustes lo evita.
+- Velocidad por defecto 1,0. `tests/test_voz.py` cubre la elección y la reserva (4 pruebas pasadas en Linux, sin Windows).
+- **No se tocó** `gate.py`, `door.py` ni ningún permiso.
+- Sin probar: Windows, altavoz real, latencia desde casa, MP3 en la ventana de Tauri (usa `decodeAudioData`, que lo admite).

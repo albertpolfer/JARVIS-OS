@@ -19,7 +19,9 @@ from . import config, db, events
 
 RATE, CHUNK = 16000, 1280       # 80 ms por trozo
 ASR, SUPER = config.MODELS / "asr", config.MODELS / "supertonic"
-VOICES = {f"supertonic-{i}": f"{'Mujer' if i < 5 else 'Hombre'} {i % 5 + 1}" for i in (5, 6, 7, 8, 9, 0, 1, 2, 3, 4)}
+EDGE = {"edge-alvaro": ("es-ES-AlvaroNeural", "Álvaro, España (online)"), "edge-elvira": ("es-ES-ElviraNeural", "Elvira, España (online)")}
+VOICES = {**{k: v[1] for k, v in EDGE.items()}, **{f"supertonic-{i}": f"{'Mujer' if i < 5 else 'Hombre'} {i % 5 + 1} (local)" for i in (5, 6, 7, 8, 9, 0, 1, 2, 3, 4)}}
+LOCAL = "supertonic-8"        # la voz de reserva cuando no hay internet o falla la online
 _m: dict = {}
 _locks = collections.defaultdict(threading.Lock)
 _wake: threading.Thread | None = None
@@ -178,16 +180,32 @@ def plain(text):
     return re.sub(r"[*_#`>|«»]+", "", text).strip()[:3000]
 
 
-def speak(text, steps=4) -> bytes:
-    """Devuelve un WAV. Con menos pasos sale antes: para la primera frase de cada respuesta."""
+def _edge(text, name, speed):
+    """Voz neuronal de Microsoft Edge (gratis, sin clave). El texto sale del PC hacia Microsoft. Devuelve MP3."""
+    import asyncio
+
+    import edge_tts
+
+    async def go():
+        out = bytearray()
+        rate = f"{round((speed - 1) * 100):+d}%"
+        async for c in edge_tts.Communicate(text, EDGE[name][0], rate=rate).stream():
+            if c["type"] == "audio":
+                out += c["data"]
+        if not out:
+            raise VoiceError("La voz online no ha devuelto audio.")
+        return bytes(out)
+    return asyncio.run(asyncio.wait_for(go(), 6))
+
+
+def _local(text, name, speed, steps):
     import numpy as np
-    cfg, text = db.get_setting("voice"), plain(text) or "Listo."
     if not status()["tts"]:
         raise VoiceError("Falta instalar la voz. Ejecuta scripts\\install-voice.ps1.")
     import sherpa_onnx as so
     g = so.GenerationConfig()
-    name = cfg["voice"] if cfg["voice"] in VOICES else config.DEFAULTS["voice"]["voice"]
-    g.sid, g.num_steps, g.speed, g.extra = int(name[-1]), steps, max(0.5, min(2.0, float(cfg["speed"]))), {"lang": "es"}
+    name = name if name.startswith("supertonic-") and name in VOICES else LOCAL
+    g.sid, g.num_steps, g.speed, g.extra = int(name[-1]), steps, speed, {"lang": "es"}
     tts, buf = _super(), io.BytesIO()
     with _locks["speak"]:
         a = tts.generate(text, g)
@@ -197,6 +215,18 @@ def speak(text, steps=4) -> bytes:
         w.setframerate(a.sample_rate)
         w.writeframes((np.array(a.samples, np.float32).clip(-1, 1) * 32767).astype(np.int16).tobytes())
     return buf.getvalue()
+
+
+def speak(text, steps=4) -> bytes:
+    """Devuelve audio (WAV o MP3; el navegador entiende los dos). Si la voz online falla, habla la local."""
+    cfg, text = db.get_setting("voice"), plain(text) or "Listo."
+    speed, name = max(0.5, min(2.0, float(cfg["speed"]))), cfg["voice"]
+    if name in EDGE:
+        try:
+            return _edge(text, name, speed)
+        except Exception:  # noqa: BLE001 - sin internet, servicio caído o falta la librería: se sigue con la voz local
+            name = LOCAL
+    return _local(text, name, speed, steps)
 
 
 CANNED = ("Dime, Albert.", "Te escucho.", "Aquí estoy.", "Voy a verlo.", "Un momento, lo miro.", "A ver…", "Hasta luego, Albert.")
