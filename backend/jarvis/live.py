@@ -40,7 +40,7 @@ def echo(heard, said):
 def split(buf, first):
     """Saca de `buf` la siguiente parte que ya se puede decir. La primera sale antes, en la primera pausa."""
     m = re.search(r"[.!?…:]+[»\")]*(?=\s)|\n+", buf)
-    if first and (c := re.search(r"[,;](?=\s)", buf)) and c.end() > 12 and (not m or c.end() < m.end()):
+    if first and (c := re.search(r"[,;](?=\s)", buf)) and c.end() > 24 and (not m or c.end() < m.end()):
         m = c
     return (buf[:m.end()], buf[m.end():]) if m else (None, buf)
 
@@ -109,7 +109,7 @@ class Talk:
                     if gen != self.gen:
                         continue
                     first, t0 = not self.sent, time.time()
-                    wav = await (asyncio.to_thread(voice.canned, text) if text in voice.CANNED else asyncio.to_thread(voice.speak, text, 4 if self.playing else 2))
+                    wav = await (asyncio.to_thread(voice.canned, text) if text in voice.CANNED else asyncio.to_thread(voice.speak, text))
                     if gen == self.gen:
                         async with self.lock:
                             self.sent.append(text)
