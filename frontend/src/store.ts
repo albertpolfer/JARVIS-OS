@@ -38,7 +38,10 @@ export interface State {
   outbox: Queued[]; memoryRev: number; toast: string | null
   /** Respuestas que aún se están escribiendo, por encargo. */
   drafts: Record<string, { text: string; doing: string | null }>
+  /** Lo que el backend ha ido haciendo, en orden: cada línea viene de un evento real (paso del encargo, herramienta, permiso). */
+  feed: FeedItem[]
 }
+export interface FeedItem { id: number; at: number; kind: 'paso' | 'herramienta' | 'permiso' | 'voz' | 'fin'; text: string; task_id?: string | null; ms?: number }
 
 /** Esta página es la ventana flotante del PC. */
 export const FLOAT = location.search === '?flota'
@@ -48,7 +51,7 @@ const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.st
 
 const blank: State = {
   link: 'loading', seq: 0, me: '', node: null, conversations: [], messages: {}, current: null, tasks: [], logs: {}, approvals: [], todos: [], projects: [], schedules: [],
-  notifications: [], devices: [], agents: [], metrics: null, claude: null, voice: null, settings: null, outbox: read<Queued[]>(OUTBOX, []), memoryRev: 0, toast: null, drafts: {},
+  notifications: [], devices: [], agents: [], metrics: null, claude: null, voice: null, settings: null, outbox: read<Queued[]>(OUTBOX, []), memoryRev: 0, toast: null, drafts: {}, feed: [],
 }
 let state: State = { ...blank, ...read<Partial<State>>(CACHE, {}), link: 'loading' }
 const subs = new Set<() => void>()
@@ -67,6 +70,15 @@ export function set(p: Partial<State>) {
   }, 800)
 }
 export const get = () => state
+/** «claude.mcp__claude_ai_Gmail__search_threads» → «Gmail · search threads». */
+const nice = (t: string) => { const x = t.replace(/^claude\./, ''), m = /^mcp__(?:claude_ai_)?(.+?)__(.+)$/.exec(x); return m ? `${m[1].replace(/_/g, ' ')} · ${m[2].replace(/_/g, ' ')}` : x.replace(/^(\w+)\.(\w+)$/, '$1 · $2').replace(/_/g, ' ') }
+let feedN = 0
+/** Apunta un hecho real en la actividad. Sin duplicar lo que acaba de pasar. */
+export function feed(kind: FeedItem['kind'], text: string, task_id?: string | null, ms?: number) {
+  const last = state.feed.at(-1)
+  if (!text || (last && last.text === text && last.kind === kind && Date.now() - last.at < 1500)) return
+  set({ feed: [...state.feed, { id: ++feedN, at: Date.now(), kind, text, task_id, ms }].slice(-120) })
+}
 export function useStore<T>(pick: (s: State) => T): T {
   return useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f) }, () => pick(state))
 }
@@ -150,10 +162,10 @@ function apply({ type, seq, data }: Ev) {
     }
     case 'conversation': p.conversations = [data, ...out(s.conversations, data.id)]; if (!s.current) { p.current = data.id; void openConversation(data.id) } break
     case 'conversation.deleted': p.conversations = out(s.conversations, data.id); p.tasks = s.tasks.filter(t => t.conversation_id !== data.id); p.messages = Object.fromEntries(Object.entries(s.messages).filter(([k]) => k !== data.id)); if (s.current === data.id) p.current = null; break
-    case 'draft': p.drafts = { ...s.drafts, [data.task_id]: { text: data.text, doing: data.doing } }; break
-    case 'task': p.tasks = up(s.tasks, data); if (data.finished && s.drafts[data.id]) { p.drafts = { ...s.drafts }; delete p.drafts[data.id] } break
-    case 'task.log': p.logs = { ...s.logs, [data.task_id]: [...(s.logs[data.task_id] || []).filter(l => l.id !== data.id), data] }; break
-    case 'approval': p.approvals = data.status === 'pending' ? up(s.approvals, data) : out(s.approvals, data.id); break
+    case 'draft': p.drafts = { ...s.drafts, [data.task_id]: { text: data.text, doing: data.doing } }; if (data.doing && s.drafts[data.task_id]?.doing !== data.doing) feed('paso', data.doing, data.task_id); break
+    case 'task': p.tasks = up(s.tasks, data); if (data.finished && !s.tasks.find(t => t.id === data.id)?.finished) feed('fin', `${data.title}: ${data.status === 'completed' ? 'hecho' : data.status === 'failed' ? 'ha fallado' : 'cancelado'}`, data.id); if (data.finished && s.drafts[data.id]) { p.drafts = { ...s.drafts }; delete p.drafts[data.id] } break
+    case 'task.log': p.logs = { ...s.logs, [data.task_id]: [...(s.logs[data.task_id] || []).filter(l => l.id !== data.id), data] }; feed('paso', data.text, data.task_id); break
+    case 'approval': p.approvals = data.status === 'pending' ? up(s.approvals, data) : out(s.approvals, data.id); if (data.status === 'pending' && !s.approvals.some(a => a.id === data.id)) feed('permiso', data.reason, data.task_id); break
     case 'todo': p.todos = up(s.todos, data); break
     case 'todo.deleted': p.todos = out(s.todos, data.id); break
     case 'project': p.projects = up(s.projects, data); break
@@ -163,7 +175,7 @@ function apply({ type, seq, data }: Ev) {
     case 'notification': p.notifications = [data, ...s.notifications].slice(0, 50); onNotice(data); break
     case 'notifications.read': p.notifications = s.notifications.map(n => ({ ...n, read: true })); break
     case 'memory': case 'memory.deleted': p.memoryRev = s.memoryRev + 1; break
-    case 'tool': p.agents = s.agents.map(a => a.id === data.agent ? { ...a, runs: a.runs + 1, last: new Date().toISOString() } : a); break
+    case 'tool': feed('herramienta', nice(String(data.tool)), data.task_id, data.ms); p.agents = s.agents.map(a => a.id === data.agent ? { ...a, runs: a.runs + 1, last: new Date().toISOString() } : a); break
     case 'voice.wake': onCall(); break
     case 'voice': p.voice = s.voice && { ...s.voice, ...data }; break
     case 'settings': p.settings = data; break

@@ -2,7 +2,9 @@
  *  Hablando no enseña texto: lo que oye y lo que dice se quedan en la conversación, no en la pantalla. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUp, LayoutDashboard, Mic, Plus, Square, X } from 'lucide-react'
-import type { Mood } from './Core'
+import { Eye, EyeOff } from 'lucide-react'
+import { Activity } from './Activity'
+import type { Core as Mood } from './NeuralCore'
 import { Permit } from './Home'
 import { Orb } from './Orb'
 import { act, api, ask, BUSY, pair, set, toast, useStore } from './store'
@@ -16,12 +18,13 @@ const ORB = 84, WIDE = 400
 
 export function Float() {
   const s = useStore(x => x), v = useVoice(), [open, setOpen] = useState(false), [text, setText] = useState(''), [corner, setCorner] = useState('abajo derecha'), [asked, setAsked] = useState<string | null>(null)
-  const [card, setCard] = useState<HTMLElement | null>(null), [seen, setSeen] = useState(() => !!localStorage.getItem('jarvis.flota')), box = useRef<HTMLTextAreaElement>(null), body = useRef<HTMLDivElement>(null)
+  const [card, setCard] = useState<HTMLElement | null>(null), [seen, setSeen] = useState(() => !!localStorage.getItem('jarvis.flota')), [focus, setFocus] = useState(() => localStorage.getItem('jarvis.foco') === '1'), box = useRef<HTMLTextAreaElement>(null), body = useRef<HTMLDivElement>(null)
   const busy = s.tasks.filter(t => BUSY.includes(t.status)), mine = busy.find(t => t.id === asked), voiced = busy.find(t => t.origin === 'Voz'), jobs = busy.filter(t => t !== mine && t !== voiced)
   const talking = v.phase !== 'idle', answer = asked ? s.messages[s.current ?? '']?.find(m => m.task_id === asked && m.role === 'assistant') : undefined, draft = asked ? s.drafts[asked] : undefined
-  const mood: Mood = s.link !== 'online' ? 'offline' : v.phase === 'speaking' ? 'speaking' : s.approvals.length ? 'approval' : v.phase === 'listening' ? 'listening' : v.phase === 'thinking' || v.phase === 'connecting' || mine ? 'thinking' : 'idle'
+  const working = !!(v.doing || (mine && s.drafts[mine.id]?.doing) || (voiced && s.drafts[voiced.id]?.doing))
+  const mood: Mood = s.link !== 'online' ? 'offline' : v.phase === 'speaking' ? 'speaking' : s.approvals.length ? 'attention' : v.phase === 'listening' ? 'listening' : v.phase === 'thinking' || v.phase === 'connecting' || mine ? (working ? 'executing' : 'thinking') : 'idle'
   const status = s.link === 'unpaired' ? 'Vinculando esta ventana' : s.link === 'loading' ? 'Conectando' : s.link === 'offline' ? 'El servicio de JARVIS no responde. Reintento solo.' : s.claude && !s.claude.ready ? s.claude.text : ''
-  const bubble = !open && (s.toast || (talking && v.doing) || (s.link === 'online' && !seen && !talking && 'Pulsa para hablar. Botón derecho para escribir. O Ctrl+Alt+J desde cualquier programa.')) || ''
+  const bubble = !open && !focus && (s.toast || (talking && v.doing) || (s.link === 'online' && !seen && !talking && 'Pulsa para hablar. Botón derecho para escribir. O Ctrl+Alt+J desde cualquier programa.')) || ''
   const shown = open || s.approvals.length > 0 || !!(talking && v.visual) || !!bubble
 
   const talk = useCallback(() => {
@@ -63,6 +66,7 @@ export function Float() {
   return <div className={`flota ${corner}`}>
     {shown && <section ref={setCard} className={open || s.approvals.length || v.visual ? 'fl-card' : 'fl-bubble'} aria-label="JARVIS">
       {open && <header><span>{s.conversations.find(c => c.id === s.current)?.title ?? 'Conversación nueva'}</span>
+        <Btn kind="bare" aria-label={focus ? 'Salir del modo concentración' : 'Modo concentración'} aria-pressed={focus} title={focus ? 'Modo concentración: solo avisos importantes' : 'Modo concentración'} onClick={() => { localStorage.setItem('jarvis.foco', focus ? '0' : '1'); setFocus(!focus) }}>{focus ? <EyeOff size={17} /> : <Eye size={17} />}</Btn>
         <Btn kind="bare" aria-label="Conversación nueva" title="Conversación nueva" onClick={() => { set({ current: null }); setAsked(null); box.current?.focus() }}><Plus size={18} /></Btn>
         <Btn kind="bare" aria-label="Centro de control" title="Centro de control" onClick={() => void native('abre', { ir: null })}><LayoutDashboard size={17} /></Btn>
         <Btn kind="bare" aria-label="Cerrar" title="Cerrar (Esc)" onClick={() => write(false)}><X size={18} /></Btn></header>}
@@ -70,6 +74,7 @@ export function Float() {
         {s.approvals.map(a => <Permit key={a.id} a={a} />)}
         {talking && v.visual && <Show v={v.visual} />}
         {open && status && <p className="fl-dim">{status}</p>}
+        {(open || talking) && (mine || voiced) && !focus && <Activity task={(mine ?? voiced)?.id} max={4} />}
         {open && !talking && (answer ? <><Rich text={answer.text} /><Show v={answer.data} /></> : draft?.text ? <Rich text={draft.text} /> : null)}
         {open && mine && !answer && mine.status !== 'awaiting_approval' && <div className="live" role="status"><span style={{ flex: 1 }}>{draft?.doing || 'Pensando'}</span><Btn kind="bare" aria-label="Parar" title="Parar" onClick={() => act(api(`/tasks/${mine.id}/cancel`, 'POST'))}><Square size={15} /></Btn></div>}
         {open && jobs.map(t => <button key={t.id} className="fl-job" onClick={() => void native('abre', { ir: 'centro' })}><b>{t.title}</b><small>{s.logs[t.id]?.at(-1)?.text ?? 'En marcha'}</small></button>)}

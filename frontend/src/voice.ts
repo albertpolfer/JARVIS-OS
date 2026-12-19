@@ -1,6 +1,6 @@
 /** Conversación de voz: micrófono siempre abierto mientras dura, respuesta frase a frase y posibilidad de interrumpir. Todo el audio se procesa en el PC. */
 import { useSyncExternalStore } from 'react'
-import { api, FLOAT, get, openConversation, set as setStore, toast, type Visual } from './store'
+import { api, feed, FLOAT, get, openConversation, set as setStore, toast, type Visual } from './store'
 
 export type Phase = 'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'approval'
 export interface Live { phase: Phase; you: string; partial: boolean; jarvis: string; doing: string; visual: Visual | null }
@@ -10,7 +10,7 @@ const subs = new Set<() => void>()
 const put = (p: Partial<Live>) => { live = { ...live, ...p }; subs.forEach(f => f()) }
 export const useVoice = () => useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f) }, () => live)
 /** Nivel 0-1 del micrófono o del altavoz; lo lee el núcleo en cada fotograma. */
-export const level = { value: 0 }
+export const level = { value: 0, spectrum: new Float32Array(48), source: 'none' as 'none' | 'mic' | 'out' }
 
 let ctx: AudioContext | null = null, out: GainNode | null = null, raf = 0
 let ws: WebSocket | null = null, stream: MediaStream | null = null, nodes: AudioNode[] = [], lock: { release(): Promise<void> } | null = null
@@ -25,7 +25,16 @@ function meter(mic?: AudioNode) {
   const mk = (n: AudioNode) => { const a = ctx!.createAnalyser(); a.fftSize = 512; n.connect(a); return a }
   const a = mk(out!), b = mic && mk(mic), buf = new Uint8Array(512)
   const read = (n: AnalyserNode) => { n.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) ** 2; return Math.sqrt(s / buf.length) / 34 }
-  const tick = () => { level.value = level.value * 0.6 + Math.min(1, Math.max(read(a), b && live.phase !== 'speaking' ? read(b) * 1.6 : 0)) * 0.4; raf = requestAnimationFrame(tick) }
+  const freq = new Uint8Array(a.frequencyBinCount)
+  // Espectro real: 48 bandas repartidas en escala logarítmica entre ~90 Hz y ~7 kHz, del altavoz si habla JARVIS y del micrófono si habla Albert.
+  const bands = Array.from({ length: 48 }, (_, i) => [Math.floor(1 + 80 ** (i / 48)), Math.floor(1 + 80 ** ((i + 1) / 48))])
+  const tick = () => {
+    const speaking = live.phase === 'speaking', src = speaking || !b ? a : b
+    level.value = level.value * 0.6 + Math.min(1, Math.max(read(a), b && !speaking ? read(b) * 1.6 : 0)) * 0.4
+    src.getByteFrequencyData(freq); level.source = src === a ? 'out' : 'mic'
+    for (let i = 0; i < 48; i++) { const [lo, hi] = bands[i]; let m = 0; for (let j = lo; j <= Math.max(lo, hi - 1) && j < freq.length; j++) m = Math.max(m, freq[j]); level.spectrum[i] += (m / 255 * (src === b ? 1.6 : 1) - level.spectrum[i]) * 0.5 }
+    raf = requestAnimationFrame(tick)
+  }
   cancelAnimationFrame(raf); tick()
 }
 function silence() { out?.gain.setTargetAtTime(1, ctx!.currentTime + 0.05, 0.02); for (const s of playing) { s.onended = null; try { s.stop() } catch { /* ya había terminado */ } } playing = new Set(); at = 0 }
@@ -78,7 +87,7 @@ export async function start() {
       else if (m.type === 'state') put({ phase: m.value })
       else if (m.type === 'partial') put({ you: m.text, partial: true })
       else if (m.type === 'user') put({ you: m.text, partial: false, jarvis: '', doing: '', visual: null })
-      else if (m.type === 'doing') put({ doing: m.text })
+      else if (m.type === 'doing') { put({ doing: m.text }); feed('voz', m.text) }
       else if (m.type === 'visual') put({ visual: m.data })
       else if (m.type === 'duck') out!.gain.setTargetAtTime(m.on ? 0.12 : 1, ctx!.currentTime, 0.03)
       else if (m.type === 'stop') { gen = m.gen; silence() }
@@ -93,7 +102,7 @@ export function stop() {
   const w = ws; ws = null; w?.close()
   stream?.getTracks().forEach(t => t.stop()); stream = null
   nodes.forEach(n => n.disconnect()); nodes = []
-  silence(); cancelAnimationFrame(raf); level.value = 0; void lock?.release(); lock = null
+  silence(); cancelAnimationFrame(raf); level.value = 0; level.spectrum.fill(0); level.source = 'none'; void lock?.release(); lock = null
   put(none)
 }
 /** Calla la respuesta en curso sin colgar. */
@@ -112,7 +121,7 @@ export async function speak(text: string) {
 }
 export function hush() {
   reading++
-  if (!ws && live.phase === 'speaking') { silence(); cancelAnimationFrame(raf); level.value = 0; put({ phase: 'idle' }) }
+  if (!ws && live.phase === 'speaking') { silence(); cancelAnimationFrame(raf); level.value = 0; level.spectrum.fill(0); level.source = 'none'; put({ phase: 'idle' }) }
 }
 
 /** «Hey Jarvis»: solo abre la conversación la ventana flotante del propio PC. */

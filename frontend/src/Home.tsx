@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, CornerDownLeft, PhoneOff, Plus, Square, Trash2, Volume2 } from 'lucide-react'
-import { Core, type Mood } from './Core'
+import type { Mood } from './Core'
+import { coreMood } from './mood'
+import { NeuralCore } from './NeuralCore'
 import { act, api, ask, BUSY, decide, get, openConversation, set, toast, unqueue, useStore, type Approval } from './store'
 import { ago, Btn, Danger, Rich, Show, STATUS, WHERE } from './ui'
 import { follow, hush, quiet, speak, start, stop, unlock, useVoice } from './voice'
@@ -24,7 +26,7 @@ export function Home() {
   useEffect(() => { if (mine) follow(mine) }, [mine])
   return <div className={`home ${typing && !on ? 'typing' : ''} ${on ? 'talking' : ''}`}>
     <div className="home-h"><h1 aria-live="polite">{line}</h1></div>
-    <Core mood={mood} label={m ? `${line}. CPU ${Math.round(m.cpu)} %, RAM ${Math.round(m.ram)} %, disco ${Math.round(m.disk)} %.` : line} />
+    <div className="core" role="img" aria-label={m ? `${line}. CPU ${Math.round(m.cpu)} %, RAM ${Math.round(m.ram)} %, disco ${Math.round(m.disk)} %.` : line}><NeuralCore mood={coreMood(s, v)} jobs={busy.length} /></div>
     <div className="home-f">
       {s.approvals.map(a => <Permit key={a.id} a={a} />)}
       {on && <div className="said">{v.visual ? <Show v={v.visual} /> : v.phase === 'listening' && <p className="you">Habla cuando quieras. Puedes interrumpirme.</p>}</div>}

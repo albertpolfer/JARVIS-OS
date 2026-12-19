@@ -1,11 +1,13 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
-import { Activity, AudioLines, Brain, FolderGit2, ListChecks, Menu, Settings, Users } from 'lucide-react'
+import { Activity, AudioLines, Brain, FolderGit2, LayoutGrid, ListChecks, Menu, Settings, Users } from 'lucide-react'
 import './index.css'
+import './neural.css'
 import { Core } from './Core'
 import { Float } from './Float'
 import { Home } from './Home'
+import { Mission } from './Mission'
 import { SettingsView } from './SettingsView'
 import { connect, FLOAT, pair, setCallHandler, setNoticeHandler, toast, useStore, wake } from './store'
 import { Btn, Sheet } from './ui'
@@ -13,7 +15,7 @@ import { called } from './voice'
 import { Agents, Command, Memory, Projects, Systems } from './Views'
 
 const NAV = [
-  ['inicio', 'Inicio', AudioLines, Home], ['centro', 'Centro', ListChecks, Command], ['proyectos', 'Proyectos', FolderGit2, Projects], ['memoria', 'Memoria', Brain, Memory],
+  ['inicio', 'Inicio', AudioLines, Home], ['mision', 'Misión', LayoutGrid, Mission], ['centro', 'Centro', ListChecks, Command], ['proyectos', 'Proyectos', FolderGit2, Projects], ['memoria', 'Memoria', Brain, Memory],
   ['agentes', 'Agentes', Users, Agents], ['sistemas', 'Sistemas', Activity, Systems], ['ajustes', 'Ajustes', Settings, SettingsView],
 ] as const
 const here = () => NAV.find(n => n[0] === location.hash.slice(1))?.[0] ?? 'inicio'

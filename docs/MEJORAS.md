@@ -51,3 +51,18 @@ Pedido por Albert: que sepa manejar el navegador y las aplicaciones, y que no pr
 - Siguen igual: borrar, instalar, enviar, credenciales, órdenes delicadas, sistemas de clientes.
 
 **Sin probar:** Edge real en Windows (`channel="msedge"`), la ventana del navegador en pantalla, el dictado de nombres de botones, y las pruebas de `backend/tests` completas (solo corren en Windows).
+
+## 19/12/2026 · JARVIS — Neural Interface (rediseño visual)
+
+Copia de seguridad: etiqueta `pre-neural-interface` (estado anterior intacto). Rama de trabajo: `ui/neural-interface`. Backend, integraciones y vistas anteriores sin cambios.
+
+- **Núcleo** (`NeuralCore.tsx`, canvas 2D, sin dependencias nuevas): estados reposo, escucha, pensando, hablando, ejecutando y atención. Al escuchar y al hablar dibuja el **espectro real** del micrófono o del altavoz (48 bandas, `voice.ts` → `level.spectrum`), no una animación aleatoria. Pensando: anillos que convergen y divergen. Ejecutando: arcos giratorios. Atención: pulso ámbar. Paralaje sutil con el ratón. En reposo dibuja 10–20 imágenes por segundo y se pausa con la pestaña oculta.
+- **Actividad en directo** (`Activity.tsx`, `store.feed`): cada línea viene de un evento real del backend (paso del encargo, etiqueta de herramienta de Claude, herramienta propia, permiso pendiente, fin). No se inventan pasos.
+- **Mission Control** (`Mission.tsx`, pestaña «Misión»): Command Center, Actividad, Automation Center (permisos, encargos, programado), Communications (avisos y consultas de correo/Teams reales), Browser Control (acciones reales del navegador), System Control, Memory. Aparecen cuando son relevantes, se pueden mover, plegar y fijar, y se recuerda la disposición.
+- **Ventana flotante:** esfera con el núcleo, tarjeta de cristal, actividad del encargo en curso y modo concentración (oculta los globos; los permisos siguen apareciendo).
+- **Tema** (`neural.css`): titanio oscuro, cristal translúcido, cian con acentos violeta.
+- La esfera de 24 h con CPU/RAM/disco (`Core.tsx`) se conserva en la pantalla de vinculación.
+
+**Comprobado** con Chromium sin interfaz contra un backend de pruebas con audio sintetizado real: reposo, escucha, pensando, habla (las barras cambian entre fotogramas con el audio), ejecución con pasos reales, permiso pendiente, apertura y movimiento de módulos, persistencia, 1440×900, 1280×800, 1024×640 y móvil 390×844; las vistas Centro y Sistemas siguen funcionando; sin errores de consola.
+
+**No comprobado:** Windows ni la ventana de Tauri reales; consumo de CPU/GPU medido; micrófono real; Browser Control con el navegador de verdad (solo lista acciones, no hay vista previa ni pestañas: el backend no las expone); Communications no tiene bandeja de correo propia, solo avisos y consultas; el modo «Mission Control» es una vista de la app, no una ventana flotante aparte.
