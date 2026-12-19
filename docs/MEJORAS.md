@@ -54,7 +54,7 @@ Pedido por Albert: que sepa manejar el navegador y las aplicaciones, y que no pr
 
 ## 19/12/2026 · JARVIS — Neural Interface (rediseño visual)
 
-Copia de seguridad: etiqueta `pre-neural-interface` (estado anterior intacto). Rama de trabajo: `ui/neural-interface`. Backend, integraciones y vistas anteriores sin cambios.
+Copia de seguridad: rama `backup/pre-neural-interface` y etiqueta local `pre-neural-interface` (la etiqueta no se pudo subir; estado anterior intacto). Rama de trabajo: `ui/neural-interface`. Backend, integraciones y vistas anteriores sin cambios.
 
 - **Núcleo** (`NeuralCore.tsx`, canvas 2D, sin dependencias nuevas): estados reposo, escucha, pensando, hablando, ejecutando y atención. Al escuchar y al hablar dibuja el **espectro real** del micrófono o del altavoz (48 bandas, `voice.ts` → `level.spectrum`), no una animación aleatoria. Pensando: anillos que convergen y divergen. Ejecutando: arcos giratorios. Atención: pulso ámbar. Paralaje sutil con el ratón. En reposo dibuja 10–20 imágenes por segundo y se pausa con la pestaña oculta.
 - **Actividad en directo** (`Activity.tsx`, `store.feed`): cada línea viene de un evento real del backend (paso del encargo, etiqueta de herramienta de Claude, herramienta propia, permiso pendiente, fin). No se inventan pasos.
