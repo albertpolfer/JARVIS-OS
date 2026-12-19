@@ -83,3 +83,13 @@ Nueva vista `#escritorio` (`frontend/src/Escritorio.tsx`). Widgets arrastrables 
 - **Aplicaciones rápidas**: `POST /api/apps/open` con una lista cerrada (Chrome, Outlook, Teams, Spotify, Archivos, Edge) que usa la herramienta `pc.open` existente.
 - No se incluyen tiempo ni reproductor de música: el backend no tiene esos datos y no se simulan.
 - Verificado en Chromium contra un backend simulado (escritorio y móvil, sin errores de consola). Sin probar en Windows ni con Outlook real.
+
+## Rostro binario, interfaz sin bordes y voz local
+
+- **Rostro de JARVIS** (`frontend/src/NeuralCore.tsx`, datos en `faceData.ts`): cabeza humanoide hecha de ceros y unos, a partir del mapa de brillo de la imagen de referencia. Canvas 2D con atlas de glifos (sin 3D ni shaders: ligero para una GTX 1660 Ti). Capas: caracteres del rostro, acentos violeta, resplandor, ojos, partículas de bits, halo y plataforma holográfica.
+- **Estados**: reposo (respira, dígitos lentos), escuchando (ojos más vivos, partículas convergen, ondas del micrófono), pensando (dígitos rápidos, anillos girando, barrido y distorsiones cortas), hablando (brillo y vibración por el espectro real del audio, ojos pulsan, la mandíbula se abre con la energía de la voz), ejecutando (más velocidad, arcos giratorios) y atención (tono ámbar, pulso, ojos más brillantes). Sin visemas no hay sincronía labial real: la boca es una animación abstracta.
+- **Icono flotante**: ahora es un medallón con placa oscura y aro cian con borde oscuro, visible sobre fondos claros y oscuros.
+- **Interfaz**: «Inicio» pasa a ser el escritorio de widgets sin borde (solo líneas finas y esquinas) repartidos alrededor del rostro, con micrófono y permisos pendientes. El chat anterior es la sección «Chat».
+- **Voz**: vuelve a la local (`supertonic-8`) por defecto; una migración única cambia las voces online guardadas. La voz online sigue disponible en Ajustes.
+- Copia de seguridad previa: rama `backup/pre-binary-face`.
+- Sin probar en Windows/Tauri ni con audio real en el PC de Albert.

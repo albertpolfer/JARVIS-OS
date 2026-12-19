@@ -32,3 +32,15 @@ def test_voz_local_elegida_no_sale_a_internet(monkeypatch):
     monkeypatch.setattr(voice, "_local", lambda text, name, speed, steps: name.encode())
     monkeypatch.setattr(voice, "_edge", lambda *a: (_ for _ in ()).throw(AssertionError("no debe salir a internet")))
     assert voice.speak("Hola") == b"supertonic-6"
+
+
+def test_migra_una_sola_vez_de_la_voz_online_a_la_local(monkeypatch):
+    from jarvis import voice
+    store = {"voice": {"voice": "edge-alvaro", "speed": 1.0}}
+    monkeypatch.setattr(voice.db, "get_setting", lambda k: store.get(k))
+    monkeypatch.setattr(voice.db, "set_setting", lambda k, v: store.__setitem__(k, v))
+    voice.migrate()
+    assert store["voice"]["voice"] == voice.LOCAL and store["voice_local_v2"]
+    store["voice"]["voice"] = "edge-elvira"      # si la elige otra vez a mano, ya no se toca
+    voice.migrate()
+    assert store["voice"]["voice"] == "edge-elvira"

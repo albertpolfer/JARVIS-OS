@@ -2,13 +2,14 @@
  *  Se pueden arrastrar (la posición se guarda en este dispositivo). Outlook solo se consulta al pulsar Actualizar. */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { CalendarClock, CornerDownLeft, Folder, Mail, MessageSquare, Music2, RefreshCw, RotateCcw, Globe, AppWindow } from 'lucide-react'
+import { AudioLines, CalendarClock, CornerDownLeft, PhoneOff, Folder, Mail, MessageSquare, Music2, RefreshCw, RotateCcw, Globe, AppWindow } from 'lucide-react'
 import { Activity } from './Activity'
+import { Permit } from './Home'
 import { coreMood, LABEL } from './mood'
 import { NeuralCore } from './NeuralCore'
-import { act, api, ask, BUSY, toast, useStore } from './store'
+import { act, api, ask, BUSY, get, toast, useStore } from './store'
 import { ago, Btn, STATUS } from './ui'
-import { useVoice } from './voice'
+import { hush, speak, start, stop, unlock, useVoice } from './voice'
 
 const POS = 'jarvis.escritorio', MAIL = 'jarvis.agenda', TITLE = 'Resumen de Outlook'
 type Pos = Record<string, { x: number; y: number }>
@@ -19,9 +20,9 @@ const APPS = [['chrome', 'Chrome', Globe], ['outlook', 'Outlook', Mail], ['teams
 
 function Widget({ id, title, side, pos, onPos, className = '', children }: { id: string; title: string; side?: ReactNode; pos: Pos; onPos: (id: string, x: number, y: number) => void; className?: string; children: ReactNode }) {
   const p = pos[id] ?? { x: 0, y: 0 }
-  return <motion.section className={`holo wid ${className}`} aria-label={title} drag dragMomentum={false} dragElastic={0.04} animate={{ x: p.x, y: p.y }} whileDrag={{ scale: 1.02, zIndex: 5 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+  return <motion.section className={`wid ${className}`} aria-label={title} drag dragMomentum={false} dragElastic={0.04} animate={{ x: p.x, y: p.y }} whileDrag={{ scale: 1.02, zIndex: 5 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
     onDragEnd={(_, i) => onPos(id, p.x + i.offset.x, p.y + i.offset.y)} initial={{ opacity: 0, y: 12 }}>
-    <header><h2>{title}</h2>{side}</header><div className="holo-b">{children}</div></motion.section>
+    <div className="bob" style={{ animationDelay: `${-(id.length * 1.7)}s` }}><header><h2>{title}</h2>{side}</header><div className="holo-b">{children}</div></div></motion.section>
 }
 
 function Ring({ label, value }: { label: string; value: number }) {
@@ -31,7 +32,7 @@ function Ring({ label, value }: { label: string; value: number }) {
 
 export function Escritorio() {
   const s = useStore(x => x), v = useVoice(), [pos, setPos] = useState<Pos>(() => load(POS, {})), [ag, setAg] = useState<Agenda | null>(() => load(MAIL, null)), [now, setNow] = useState(new Date()), [text, setText] = useState('')
-  const seen = useRef<string | null>(null)
+  const seen = useRef<string | null>(null), wait = useRef<string | null>(null)
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 15000); return () => clearInterval(t) }, [])
   const task = s.tasks.find(t => t.title === TITLE), loading = !!task && BUSY.includes(task.status)
   useEffect(() => {   // Cuando termina la consulta a Outlook, se guarda lo que respondió. Si no es un JSON válido, no se inventa nada.
@@ -46,7 +47,22 @@ export function Escritorio() {
   const place = (id: string, x: number, y: number) => { const n = { ...pos, [id]: { x, y } }; setPos(n); save(POS, n) }
   const busy = s.tasks.filter(t => BUSY.includes(t.status) && t.title !== TITLE), m = s.metrics, mood = coreMood(s, v)
   const reply = v.phase === 'speaking' && v.jarvis ? v.jarvis : s.current ? [...(s.messages[s.current] ?? [])].reverse().find(x => x.role === 'assistant')?.text : undefined
-  const send = async () => { const t = text.trim(); if (!t) return; setText(''); try { await ask(t) } catch (e) { setText(t); toast(e instanceof Error ? e.message : 'No se ha enviado.') } }
+  const list = s.current ? s.messages[s.current] : undefined, on = v.phase !== 'idle' && !!s.voice
+  useEffect(() => {   // lee en alto solo la respuesta a lo que se acaba de pedir desde aquí
+    const m = wait.current && list?.find(x => x.task_id === wait.current && x.role === 'assistant')
+    if (m) { wait.current = null; void speak(m.text).catch(e => toast(e.message)) }
+  }, [list])
+  const mic = () => v.phase === 'idle' ? void start().catch(e => toast(e instanceof Error ? e.message : 'No he podido abrir el micrófono.')) : stop()
+  useEffect(() => {   // Ctrl+Espacio: empezar o terminar la conversación
+    const k = (e: KeyboardEvent) => { if (e.ctrlKey && e.code === 'Space' && !e.repeat) { e.preventDefault(); mic() } }
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k)
+  })
+  const send = async () => {
+    const t = text.trim(); if (!t) return
+    const read = !!get().settings?.voice.reply && !!s.voice?.tts; if (read) unlock()
+    hush(); setText('')
+    try { const id = await ask(t); wait.current = read ? id : null } catch (e) { setText(t); toast(e instanceof Error ? e.message : 'No se ha enviado.') }
+  }
   const open = (app: string) => void act(api('/apps/open', 'POST', { app }))
   const w = { pos, onPos: place }
   return <div className="escritorio">
@@ -54,6 +70,7 @@ export function Escritorio() {
     <div className="esc-grid">
       <div className="esc-col">
         <Widget id="control" title="Centro de control" side={<a className="tag go" href="#centro">Abrir</a>} {...w}>
+          {s.approvals.map(a => <Permit key={a.id} a={a} />)}
           {busy.map(t => <div className="job" key={t.id}><span><b>{t.title}</b><small>{s.drafts[t.id]?.doing ?? s.logs[t.id]?.at(-1)?.text ?? STATUS[t.status]}</small></span><i className="bar" aria-hidden /></div>)}
           {!busy.length && <p className="empty">Nada en marcha ahora mismo.</p>}
           {s.tasks.filter(t => !BUSY.includes(t.status) && t.title !== TITLE).slice(0, 3).map(t => <div className="job dim" key={t.id}><span><b>{t.title}</b><small>{STATUS[t.status]} · {ago(t.finished)}</small></span></div>)}
@@ -82,6 +99,7 @@ export function Escritorio() {
     </div>
     <form className="esc-ask" onSubmit={e => { e.preventDefault(); void send() }}>
       <input value={text} onChange={e => setText(e.target.value)} aria-label="Mensaje para JARVIS" placeholder="Escribe tu petición…" />
+      {s.voice?.stt && s.voice.tts && <Btn className={on ? 'on' : ''} disabled={s.link !== 'online'} aria-label={on ? 'Terminar la conversación' : 'Conversar'} title={`${on ? 'Terminar' : 'Conversar'} (Ctrl+Espacio)`} onClick={mic}>{on ? <PhoneOff size={20} /> : <AudioLines size={20} />}</Btn>}
       <Btn kind="main" type="submit" aria-label="Enviar" disabled={!text.trim()}><CornerDownLeft size={20} /></Btn>
     </form>
   </div>

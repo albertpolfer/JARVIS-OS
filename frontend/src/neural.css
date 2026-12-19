@@ -94,3 +94,29 @@ input:focus, select:focus, textarea:focus { border-color: var(--cyan); box-shado
 @media (max-width: 1100px) { .esc-grid { grid-template-columns: 1fr 1fr } .esc-mid { grid-column: 1 / -1; grid-row: 1; position: static } }
 @media (max-width: 700px) { .esc-grid { grid-template-columns: 1fr } .wid { cursor: default } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none } }
+
+/* Escritorio: ventanas sin borde repartidas por la pantalla. Solo líneas finas y esquinas; el contenido flota sobre el espacio. */
+.escritorio { max-width: none; min-height: calc(100dvh - 40px); position: relative }
+.escritorio .mission-h h1 { font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--ice); font-weight: 500 }
+.esc-grid { grid-template-columns: minmax(260px, 1fr) minmax(360px, 1.5fr) minmax(260px, 1fr); gap: 28px }
+.esc-core { width: min(100%, 640px, 68dvh) }
+.esc-mid { top: 0 }
+.wid { position: relative; background: none; box-shadow: none; backdrop-filter: none; border-radius: 0; overflow: visible; padding: 0 }
+.wid .bob { position: relative; padding: 14px 16px 12px; animation: esc-bob 9s ease-in-out infinite }
+.wid .bob::before, .wid .bob::after { content: ""; position: absolute; width: 14px; height: 14px; pointer-events: none; transition: width .25s, height .25s }
+.wid .bob::before { top: 0; left: 0; border-top: 1px solid rgba(92, 200, 255, .55); border-left: 1px solid rgba(92, 200, 255, .55) }
+.wid .bob::after { right: 0; bottom: 0; border-bottom: 1px solid rgba(92, 200, 255, .55); border-right: 1px solid rgba(92, 200, 255, .55) }
+.wid:hover .bob::before, .wid:hover .bob::after { width: 28px; height: 28px }
+.wid header { display: flex; align-items: center; gap: 4px; padding: 0 0 6px; border-bottom: 1px solid rgba(92, 200, 255, .16); margin-bottom: 6px }
+.wid header h2 { flex: 1; font-size: 11px; letter-spacing: .26em; text-transform: uppercase; color: var(--cyan); font-weight: 500 }
+.wid .holo-b { padding: 4px 0 0; max-height: 340px; text-shadow: 0 1px 10px rgba(0, 0, 0, .7) }
+.wid .job, .wid .m365 { background: none }
+.wid .job.dim { opacity: .75 }
+.quick .btn { background: rgba(92, 200, 255, .05); border: 1px solid rgba(92, 200, 255, .2); border-radius: 4px }
+.bubble { background: none; box-shadow: none; border-left: 2px solid var(--cyan); border-radius: 0; text-shadow: 0 1px 10px rgba(0, 0, 0, .8) }
+.esc-ask { border-radius: 0; background: none; box-shadow: none; border-bottom: 1px solid rgba(92, 200, 255, .4); max-width: 640px }
+.esc-state { font-size: 12px; letter-spacing: .34em }
+@keyframes esc-bob { 50% { transform: translateY(-5px) } }
+@media (prefers-reduced-motion: reduce) { .wid .bob { animation: none } }
+@media (max-width: 1100px) { .esc-grid { grid-template-columns: 1fr 1fr } }
+@media (max-width: 700px) { .esc-grid { grid-template-columns: 1fr } .esc-core { width: min(100%, 380px) } }

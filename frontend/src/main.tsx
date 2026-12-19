@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
-import { Activity, AudioLines, Brain, FolderGit2, LayoutGrid, ListChecks, Menu, Monitor, Settings, Users } from 'lucide-react'
+import { Activity, AudioLines, Brain, FolderGit2, LayoutGrid, ListChecks, Menu, MessageSquare, Settings, Users } from 'lucide-react'
 import './index.css'
 import './neural.css'
 import { Core } from './Core'
@@ -16,10 +16,10 @@ import { called } from './voice'
 import { Agents, Command, Memory, Projects, Systems } from './Views'
 
 const NAV = [
-  ['inicio', 'Inicio', AudioLines, Home], ['mision', 'Misión', LayoutGrid, Mission], ['centro', 'Centro', ListChecks, Command], ['proyectos', 'Proyectos', FolderGit2, Projects], ['escritorio', 'Escritorio', Monitor, Escritorio], ['memoria', 'Memoria', Brain, Memory],
+  ['escritorio', 'Inicio', AudioLines, Escritorio], ['conversacion', 'Chat', MessageSquare, Home], ['mision', 'Misión', LayoutGrid, Mission], ['centro', 'Centro', ListChecks, Command], ['proyectos', 'Proyectos', FolderGit2, Projects], ['memoria', 'Memoria', Brain, Memory],
   ['agentes', 'Agentes', Users, Agents], ['sistemas', 'Sistemas', Activity, Systems], ['ajustes', 'Ajustes', Settings, SettingsView],
 ] as const
-const here = () => NAV.find(n => n[0] === location.hash.slice(1))?.[0] ?? 'inicio'
+const here = () => NAV.find(n => n[0] === location.hash.slice(1))?.[0] ?? 'escritorio'
 
 function Gate() {
   const [code, setCode] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
@@ -37,7 +37,7 @@ function App() {
   return <MotionConfig reducedMotion="user"><div className="app">
     <nav className="rail" aria-label="Secciones">{NAV.map(([id, label, Icon], i) => <a key={id} href={'#' + id} className={i > 4 ? 'sec' : ''} aria-current={view === id ? 'page' : undefined}><Icon size={22} strokeWidth={1.6} aria-hidden />{label}{id === 'centro' && pend > 0 && <sup aria-label={`${pend} permisos pendientes`}>{pend}</sup>}</a>)}
       <a href="#mas" className="more" aria-current={NAV.findIndex(n => n[0] === view) > 4 ? 'page' : undefined} onClick={e => { e.preventDefault(); setMore(true) }}><Menu size={22} strokeWidth={1.6} aria-hidden />Más</a></nav>
-    <main id="main" className={view === 'inicio' ? 'fixed-view' : ''}>{link === 'offline' && <div className="offline" role="status"><span style={{ flex: 1, minWidth: 220 }}>{navigator.onLine ? `No llego a ${node?.name ?? 'tu PC'}. Puede estar apagado o sin conexión.` : 'Este dispositivo no tiene conexión.'} {at ? `${at} ${at === 1 ? 'mensaje' : 'mensajes'} en espera.` : 'Puedes leer lo guardado y dejar mensajes.'}</span><Btn onClick={wake}>Reintentar</Btn></div>}
+    <main id="main" className={view === 'conversacion' ? 'fixed-view' : ''}>{link === 'offline' && <div className="offline" role="status"><span style={{ flex: 1, minWidth: 220 }}>{navigator.onLine ? `No llego a ${node?.name ?? 'tu PC'}. Puede estar apagado o sin conexión.` : 'Este dispositivo no tiene conexión.'} {at ? `${at} ${at === 1 ? 'mensaje' : 'mensajes'} en espera.` : 'Puedes leer lo guardado y dejar mensajes.'}</span><Btn onClick={wake}>Reintentar</Btn></div>}
       <AnimatePresence mode="wait" initial={false}><motion.div key={view} className="view" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}><V /></motion.div></AnimatePresence></main>
     <Sheet open={more} title="Más" onClose={() => setMore(false)}>{NAV.slice(5).map(([id, label, Icon]) => <a key={id} href={'#' + id} className="row" style={{ color: 'inherit', textDecoration: 'none' }}><Icon size={20} aria-hidden /><span className="grow">{label}</span></a>)}</Sheet>
     {note && <div className="toast" role="status">{note}</div>}

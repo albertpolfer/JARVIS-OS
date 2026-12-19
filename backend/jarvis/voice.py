@@ -217,6 +217,17 @@ def _local(text, name, speed, steps):
     return buf.getvalue()
 
 
+def migrate():
+    """Una sola vez: la voz online resultó lenta y robótica; se vuelve a la local. Se puede elegir otra vez en Ajustes."""
+    if db.get_setting("voice_local_v2"):
+        return
+    cfg = dict(db.get_setting("voice"))
+    if cfg.get("voice") in EDGE:
+        cfg["voice"] = LOCAL
+        db.set_setting("voice", cfg)
+    db.set_setting("voice_local_v2", True)
+
+
 def speak(text, steps=4) -> bytes:
     """Devuelve audio (WAV o MP3; el navegador entiende los dos). Si la voz online falla, habla la local."""
     cfg, text = db.get_setting("voice"), plain(text) or "Listo."
