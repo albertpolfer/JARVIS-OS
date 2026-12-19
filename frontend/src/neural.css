@@ -73,3 +73,24 @@ input:focus, select:focus, textarea:focus { border-color: var(--cyan); box-shado
 @media (max-width: 520px) { .cmd { grid-template-columns: 1fr } .cmd-core { max-width: 200px; margin: 0 auto } }
 @media (prefers-reduced-motion: reduce) { .act li, .fl-card, .fl-bubble { animation: none !important } }
 .holo-b:has(.cmd) { max-height: none }
+
+/* Escritorio: widgets flotantes */
+.escritorio { display: grid; gap: 16px; max-width: 1500px; align-content: start }
+.esc-grid { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(300px, 1.1fr) minmax(280px, 1fr); gap: 16px; align-items: start }
+.esc-col { display: grid; gap: 16px; align-content: start }
+.esc-mid { display: grid; gap: 10px; justify-items: center; align-content: start; position: sticky; top: 8px }
+.esc-core { width: min(100%, 420px); aspect-ratio: 1 } .esc-state { color: var(--ice); letter-spacing: .12em; text-transform: uppercase; font-size: 13px }
+.bubble { max-width: 38ch; padding: 12px 16px; border-radius: 16px; background: var(--glass); box-shadow: var(--rim); color: var(--text, inherit); font-size: 15px; line-height: 1.45 }
+.wid { cursor: grab } .wid:active { cursor: grabbing } .wid .holo-b { max-height: 380px }
+.m365 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center } .m365 span { display: grid; justify-items: center; gap: 2px } .m365 b { font-size: 22px; font-weight: 500 } .m365 small { color: var(--dim) }
+.clock { display: grid; gap: 2px } .clock b { font-size: 40px; font-weight: 300; letter-spacing: .02em } .clock small { color: var(--dim) } .clock small::first-letter { text-transform: uppercase }
+.rings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px }
+.dial { position: relative; display: grid; justify-items: center } .dial svg { width: 72px; height: 72px } .dial circle { fill: none; stroke: rgba(255, 255, 255, .1); stroke-width: 5 }
+.dial circle.v { stroke: var(--cyan); stroke-linecap: round; transition: stroke-dasharray .6s } .dial b { position: absolute; top: 24px; font-size: 14px; font-weight: 500 } .dial small { color: var(--dim) }
+.quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px } .quick .btn { flex-direction: column; gap: 4px; min-height: 64px; font-size: 12px }
+.esc-ask { display: flex; gap: 8px; max-width: 760px; width: 100%; margin: 0 auto; padding: 8px; border-radius: 999px; background: var(--glass); box-shadow: var(--rim) }
+.esc-ask input { flex: 1; background: transparent; border: 0; outline: 0; color: inherit; font: inherit; padding: 0 14px; min-width: 0 }
+.spin { animation: esc-spin 1s linear infinite } @keyframes esc-spin { to { transform: rotate(360deg) } }
+@media (max-width: 1100px) { .esc-grid { grid-template-columns: 1fr 1fr } .esc-mid { grid-column: 1 / -1; grid-row: 1; position: static } }
+@media (max-width: 700px) { .esc-grid { grid-template-columns: 1fr } .wid { cursor: default } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none } }

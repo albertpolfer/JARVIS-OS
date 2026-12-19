@@ -320,6 +320,39 @@ async def ask(b: Ask, d=D):
     return orchestrator.submit(b.text.strip(), b.conversation_id, d.name, b.client_id, b.project_id)
 
 
+APPS = {"chrome": "Google Chrome", "outlook": "Outlook", "teams": "Microsoft Teams", "spotify": "Spotify", "edge": "Microsoft Edge", "explorador": "Explorador de archivos"}
+
+
+class OpenApp(BaseModel):
+    app: Literal["chrome", "outlook", "teams", "spotify", "edge", "explorador"]
+
+
+@app.post("/api/apps/open")
+async def open_app(b: OpenApp, d=D):
+    """Botones de aplicaciones rápidas: solo una lista corta y fija de programas."""
+    try:
+        return await asyncio.to_thread(desktop.popen, desktop.Open(target=APPS[b.app]))
+    except tools.ToolError as e:
+        raise HTTPException(422, str(e))
+
+
+AGENDA = ("Mira, SOLO EN LECTURA, mi correo y mi calendario de Outlook y mis chats de Teams, con los conectores que tengas. No envíes, borres, muevas ni respondas nada. "
+          "Responde ÚNICAMENTE con un JSON, sin texto antes ni después: "
+          '{"sin_leer": número o null, "correos": [{"de": "...", "asunto": "..."}] (máximo 5, los más recientes sin leer), '
+          '"reuniones_hoy": [{"hora": "HH:MM", "titulo": "..."}], "teams_sin_leer": número o null}. '
+          "Si no puedes consultar algo, pon null en ese dato y no inventes nada.")
+
+
+@app.post("/api/agenda/refresh", status_code=202)
+async def agenda_refresh(d=D):
+    """Lanza una consulta puntual a Outlook. Solo se hace cuando se pulsa Actualizar, para no gastar tokens."""
+    from . import work
+    try:
+        return work.launch(AGENDA, origin=d.name, title="Resumen de Outlook")
+    except tools.ToolError as e:
+        raise HTTPException(422, str(e))
+
+
 @app.get("/api/conversations/{id_}/messages")
 def messages(id_: str, _=D):
     with db.session() as s:

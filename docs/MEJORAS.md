@@ -74,3 +74,12 @@ Copia de seguridad: rama `backup/pre-neural-interface` y etiqueta local `pre-neu
 - No sube archivos que parezcan credenciales (las mismas reglas del portero); se quedan en el PC.
 - Se apaga poniendo `vault_sync` a `false` en los ajustes.
 - Probado en Linux con repositorios locales (`tests/test_vault.py`: subir, no subir `.env`, traer, conflicto sin pérdida, carpeta sin Git). Sin probar: tus credenciales de GitHub en Windows, que Git no pida contraseña en segundo plano (si pide, falla y avisa).
+
+## Escritorio: JARVIS expandido en widgets flotantes
+
+Nueva vista `#escritorio` (`frontend/src/Escritorio.tsx`). Widgets arrastrables (la posición se guarda en el dispositivo; «Recolocar» la restablece): Centro de control (encargos reales), Microsoft 365, reloj, Sistema (anillos con CPU/RAM/disco reales), Aplicaciones rápidas y Actividad reciente (pasos reales del backend), con el núcleo de voz en el centro y la barra de petición abajo.
+
+- **Outlook/Teams**: solo se consulta al pulsar Actualizar (`POST /api/agenda/refresh`, un encargo en segundo plano, solo lectura). Se guarda la última respuesta; si no es un JSON válido o falta un dato, se muestra «—» o nada. No hay consultas automáticas, así que no gasta tokens por su cuenta.
+- **Aplicaciones rápidas**: `POST /api/apps/open` con una lista cerrada (Chrome, Outlook, Teams, Spotify, Archivos, Edge) que usa la herramienta `pc.open` existente.
+- No se incluyen tiempo ni reproductor de música: el backend no tiene esos datos y no se simulan.
+- Verificado en Chromium contra un backend simulado (escritorio y móvil, sin errores de consola). Sin probar en Windows ni con Outlook real.
