@@ -1,6 +1,6 @@
 # Estado
 
-Versión 2.1.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 Ti.
+Versión 2.1.2, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 Ti.
 
 ## Probado en ese PC
 
@@ -17,6 +17,8 @@ Versión 2.1.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660
 
 - El micrófono del navegador con una voz grabada: atiende y, con «deja de escuchar», se cierra.
 - El móvil: pantallas, aviso de «no llego al PC» y mensajes que esperan y se entregan al volver.
+- Las notas de MegaMind en la pantalla Memoria: mapa, búsqueda y lectura, con una copia de las 155 notas.
+- El reintento cuando Claude Code tarda en arrancar.
 - Iniciativa, uso de Claude, Misión y las órdenes a un especialista con `@`.
 - Hacer caso solo a una voz, con nueve voces sintéticas en el PC: acepta siempre las frases largas de la aprendida y rechaza tres de cada cuatro ajenas. Las órdenes de menos de dos segundos pasan siempre, para no ignorar las tuyas. Falta probarlo con personas.
 
@@ -29,6 +31,7 @@ Versión 2.1.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660
 
 ## Límites
 
+- **Eco de los altavoces, simulado:** la ventana manda al servicio lo que suena por el altavoz y `eco.py` lo resta del micrófono. En el PC de casa, con eco de −35 a −10 dB frente a tu voz, falló en 1 de 30 respuestas (la 2.1.1, en 19 de 30). «No, mejor…» y «deja de escuchar» funcionan siempre; «espera» y «para, para» fallaron en 4 y 2 de 15, casi siempre en la primera respuesta. Si el altavoz suena tan fuerte como tú, a veces no oye que le cortas. El primer segundo tras arrancar aún está aprendiendo cómo suena la sala.
 - **Micrófono de casa:** llega muy flojo aunque Windows lo tiene al máximo. JARVIS lo compensa, pero de cerca acierta más.
 - **Con el micrófono apagado** no puede oír «vuelve a escuchar»: se enciende con el botón, con Ctrl+Alt+J o escribiéndole.
 - **Volumen:** desde la segunda frase de cada respuesta varía menos de 1 dB. La primera, menos de 2 dB; con el procesador lleno se midió un caso de 5.

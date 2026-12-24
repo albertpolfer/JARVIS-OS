@@ -120,3 +120,8 @@ main { padding: 14px clamp(18px, 3vw, 54px) 34px 12px; scrollbar-gutter: stable;
 .ini-falta { color: var(--amber, #ffc861); font-size: 14px; text-decoration: none }
 .mi-n.sube { translate: -50% calc(-100% + 32px) } .mi-n.sube > * { order: 1 } .mi-n.sube small { order: 2; margin-bottom: 8px } .mi-n.sube .mi-i { order: 3 }
 .mi-l .no::before { background: var(--dim); opacity: .6 }
+
+/* --- Notas de MegaMind --- */
+.nota > .rich { margin-top: 14px; overflow-wrap: anywhere } .nota-l { display: inline; padding: 0; border: 0; background: none; color: var(--tono); font: inherit; text-align: left; cursor: pointer } .nota-l:hover { text-decoration: underline }
+.tabla { overflow-x: auto; margin: 10px 0 } .tabla table { border-collapse: collapse; font-size: 14px } .tabla th, .tabla td { padding: 7px 14px 7px 0; text-align: left; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--tono) 16%, transparent) } .tabla th { font-weight: 500; color: var(--dim) }
+.carpeta summary { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 0; cursor: pointer; font-weight: 500 } .carpeta[open] summary { color: var(--tono) } .carpeta > .row { padding-left: 16px }

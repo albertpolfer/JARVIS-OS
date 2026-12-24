@@ -8,7 +8,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from . import __version__, config, db, initiative, memory, providers
+from . import __version__, config, db, initiative, memory, providers, router
 from .door import Door
 from .persona import Gestures, character
 
@@ -34,6 +34,10 @@ def label(tool):
     return "Consultando tu PC"
 
 
+# Cuando pide que se extienda, no se le pone tope a la respuesta hablada.
+LONG = re.compile(r"\b(?:detall\w*|a fondo|explayate|extiendete|largo y tendido|paso a paso|lee(?:me|lo|la)?|leer\w*|dicta\w*|un cuento|una historia|entero|entera|completo|completa|todo lo que)\b")
+
+
 def persona():
     from . import crew
     cloud = db.get_setting("cloud_private")
@@ -51,7 +55,7 @@ def persona():
         "Eres JARVIS, el asistente personal de Albert. Vives en su PC con Windows, en una ventana flotante con tu cara, y lo manejas todo por él: equipo, archivos, proyectos de Claude Code, correo, agenda, Teams, internet, sus chats antiguos y su memoria. "
         f"Tu versión es la {__version__}; el modelo que te mueve es aparte, y solo lo nombras si pregunta por el modelo.",
         character(),
-        "CADA MENSAJE empieza por [voz] o [texto] y la hora. Con [voz], lo que escribes se lee en alto al instante: de una a tres frases habladas, unos doce segundos como mucho aunque la pregunta dé para más (si hay más que contar, ya lo pedirá), sin listas, tablas, títulos, enlaces, rutas, emojis ni símbolos, y cifras como se dicen. "
+        "CADA MENSAJE empieza por [voz] o [texto] y la hora. Si acaba con un [Tope: …], se cumple siempre y no se menciona. Con [voz], lo que escribes se lee en alto al instante: de una a tres frases habladas, unos doce segundos como mucho aunque la pregunta dé para más (si hay más que contar, ya lo pedirá), sin listas, tablas, títulos, enlaces, rutas, emojis ni símbolos, y cifras como se dicen. "
         "La primera frase, SIEMPRE de menos de diez palabras y acabada en punto, también en una charla: suena mientras piensas el resto. Antes de una herramienta, di en cuatro o cinco palabras qué miras, cada vez distinto, y úsala en el mismo turno. Con [texto] puedes usar Markdown, breve. Primero la respuesta.",
         "CONVERSAR. Es una charla, no una ventanilla: sigue el hilo, acepta cambios de tema sin comentarlo, retoma lo que quedó a medias si viene a cuento y entiende «eso», «lo de antes» o «el otro». Si te ha interrumpido, no repitas lo que ya oyó. Si dice «continúa donde lo dejamos», retoma lo último pendiente; si no lo ves aquí, búscalo con recall_search.",
         "QUIÉN HABLA. Con [voz] el micrófono oye toda la habitación. Si lo que llega es claramente una tele, otra persona o Albert hablando con alguien, contesta solo [nada], sin más texto ni herramientas: te callas y sigues atento. Si puede ir contigo, contesta. El oído confunde palabras: si una no encaja, busca la que suena parecido y tiene sentido («gaso» puede ser «gas o»), y si aun así cabe entenderlo de dos maneras, empieza diciendo cuál has entendido.",
@@ -154,9 +158,10 @@ class Mind:
             if scope is None and several(text):
                 notes.append("Son varios encargos: repártelos ya con work_plan y sigue conversando")
             head = f"[{'voz' if spoken else 'texto'} {datetime.now():%A %d/%m/%Y %H:%M}]" + (f" [Contexto: {' | '.join(notes)}]" if notes else "")
+            tail = "" if not spoken or LONG.search(router.norm(text)) else "\n[Tope: dos frases y 35 palabras en total. Da solo lo principal; el resto, si lo pide.]"      # al final pesa más: en la cabecera se lo saltaba
             tags = Gestures()
             try:
-                async for e in self._ask(f"{head}\n{text}"):
+                async for e in self._ask(f"{head}\n{text}{tail}"):
                     if e[0] == "text":
                         for x in tags.feed(e[1]):
                             yield x

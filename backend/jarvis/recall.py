@@ -116,6 +116,56 @@ def refresh(force=False):
         return n
 
 
+_seen: dict[str, tuple] = {}        # ruta: (fecha, tamaño, ficha), para no releer 200 notas cada vez que se abre la pantalla
+
+
+def _vault():
+    v = db.get_setting("vault")
+    return Path(v) if v and Path(v).is_dir() else None
+
+
+def notes():
+    """Las notas de MegaMind y cómo se enlazan entre sí, para verlas en la memoria. Sin el texto, que se pide aparte."""
+    v, out, by = _vault(), [], {}
+    if not v:
+        return {"notes": [], "links": []}
+    for p in sorted(v.rglob("*.md")):
+        rel = p.relative_to(v)
+        if SKIP & set(rel.parts):
+            continue
+        k = str(p)
+        try:
+            st = p.stat()
+            if not (old := _seen.get(k)) or old[:2] != (st.st_mtime, st.st_size):
+                t = p.read_text("utf-8", "replace")
+                at = m[1] if (m := re.search(r"^actualizado:\s*[\"']?(\d{4}-\d\d-\d\d)", t, re.M)) else datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d")
+                old = _seen[k] = (st.st_mtime, st.st_size, at, [x.strip().rstrip("\\").split("/")[-1].removesuffix(".md").lower() for x in re.findall(r"\[\[([^\]|#]+)", t)])
+        except OSError:
+            continue
+        n = {"id": rel.as_posix(), "title": p.stem, "folder": re.sub(r"^\d+ - ", "", rel.parts[0]) if len(rel.parts) > 1 else "MegaMind", "updated": old[2], "to": old[3]}
+        out.append(n)
+        by.setdefault(p.stem.lower(), n["id"])
+    links = {tuple(sorted((n["id"], by[x]))) for n in out for x in n.pop("to") if x in by and by[x] != n["id"]}
+    return {"notes": out, "links": sorted(links)}
+
+
+def note(rel):
+    """Una nota entera. Solo de las que salen en la lista: ni otras carpetas del PC ni las que no se enseñan."""
+    v = _vault() if "\0" not in rel else None
+    p = (v / rel).resolve() if v else None
+    if not p or p.suffix.lower() != ".md" or not p.is_relative_to(v.resolve()) or SKIP & set(p.relative_to(v.resolve()).parts) or not p.is_file():
+        return None
+    return {"id": rel, "title": p.stem, "text": re.sub(r"\A---\n.*?\n---\n", "", clean(p.read_text("utf-8", "replace")), count=1, flags=re.S).strip()}
+
+
+def find_notes(q):
+    v, out = _vault(), {}
+    for r in search(q, "nota", limit=40) if v else []:
+        if Path(r["ruta"]).is_relative_to(v):
+            out.setdefault(Path(r["ruta"]).relative_to(v).as_posix(), re.sub(r"\A…?---\n.*?\n---\n", "", r["texto"], flags=re.S).strip()[:240])
+    return [{"id": k, "text": t} for k, t in out.items()]
+
+
 def words(q):
     return [w for w in re.findall(r"\w+", q.lower()) if w not in STOP and len(w) > 1][:12]
 

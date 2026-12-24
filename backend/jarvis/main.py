@@ -9,7 +9,7 @@ import threading
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
@@ -66,11 +66,13 @@ async def lifespan(app):
     pulse = loop.create_task(_pulse())
     tidy = loop.create_task(_tidy())
     news = loop.create_task(improve.announce())
+    brain = loop.create_task(providers.watch(lambda st: events.emit("claude", st, persist=False)))
     threading.Thread(target=_index, daemon=True, name="recall").start()
     yield
     pulse.cancel()
     tidy.cancel()
     news.cancel()
+    brain.cancel()
     await mind.drop()
     psast.stop()
     await asyncio.to_thread(voice.stop_wake, False)
@@ -211,7 +213,7 @@ async def state(d=D):
             "devices": [_device(x) for x in s.scalars(select(db.Device).where(db.Device.revoked.is_(False)))],
         }
     out.update(me=d.id, node={"name": socket.gethostname(), "os": f"{platform.system()} {platform.release()}", "version": __version__},
-               metrics=await asyncio.to_thread(system.metrics), claude=await providers.status(), voice=voice.status(), vault=vault_sync.last, agents=_agents(), settings=_settings())
+               metrics=await asyncio.to_thread(system.metrics), claude=await providers.glance(), voice=voice.status(), vault=vault_sync.last, agents=_agents(), settings=_settings())
     return out
 
 
@@ -523,6 +525,23 @@ def memory_list(q: str = "", kind: str | None = None, project_id: str | None = N
 @app.get("/api/memory/map")
 def memory_map(_=D):
     return meaning.chart()
+
+
+@app.get("/api/notes")
+def notes_list(_=D):
+    return recall.notes()
+
+
+@app.get("/api/notes/search")
+def notes_search(q: str = Query("", max_length=200), _=D):
+    return recall.find_notes(q)
+
+
+@app.get("/api/notes/read")
+def notes_read(id: str = Query(max_length=400), _=D):
+    if not (n := recall.note(id)):
+        raise HTTPException(404, "Esa nota ya no está en MegaMind.")
+    return n
 
 
 @app.get("/api/memory/export")

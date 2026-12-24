@@ -19,6 +19,7 @@ from . import ProviderError
 name = "Claude Code"
 execution = "cloud"
 _status = {"at": 0.0, "value": None}
+_one = asyncio.Lock()
 _limited = {"until": 0.0, "message": ""}
 
 
@@ -36,7 +37,16 @@ async def status(refresh=False):
     """Estado sin gastar uso del plan."""
     if not db.get_setting("claude_enabled"):
         return {"ready": False, "state": "off", "text": "Claude está desactivado en Ajustes."}
-    if not refresh and _status["value"] and time.time() - _status["at"] < 300:
+    async with _one:        # recién encendido el PC tarda: que no se lancen varias comprobaciones a la vez
+        v = await _look(refresh)
+    if v["ready"] and _limited["until"] > time.time():
+        return {"ready": False, "state": "limited", "text": _limited["message"], "until": _limited["until"]}
+    return v
+
+
+async def _look(refresh):
+    # Un fallo se vuelve a mirar enseguida: con el PC recién encendido, Claude Code puede tardar más de medio minuto en contestar.
+    if not refresh and _status["value"] and time.time() - _status["at"] < (10 if _status["value"]["state"] == "error" else 300):
         v = _status["value"]
     else:
         exe = executable()
@@ -44,7 +54,7 @@ async def status(refresh=False):
             v = {"ready": False, "state": "missing", "text": "Falta instalar Claude Code."}
         else:
             try:
-                _, o, _ = await proc.run([exe, "auth", "status"], drop=_drop(), timeout=25)
+                _, o, _ = await proc.run([exe, "auth", "status"], drop=_drop(), timeout=75)
                 d = json.loads(o)
                 if d.get("loggedIn") and d.get("authMethod") == "claude.ai":
                     v = {"ready": True, "state": "ready", "text": f"Claude conectado con tu plan {str(d.get('subscriptionType') or '').capitalize()}.".replace("plan .", "plan.")}
@@ -53,10 +63,8 @@ async def status(refresh=False):
                 else:
                     v = {"ready": False, "state": "login", "text": "Falta iniciar sesión en Claude Code."}
             except (ValueError, OSError, TimeoutError):
-                v = {"ready": False, "state": "error", "text": "Claude Code no responde."}
+                v = {"ready": False, "state": "error", "text": "Claude Code no responde. Sigo probando solo."}
         _status.update(at=time.time(), value=v)
-    if v["ready"] and _limited["until"] > time.time():
-        return {"ready": False, "state": "limited", "text": _limited["message"], "until": _limited["until"]}
     return v
 
 

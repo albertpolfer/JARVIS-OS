@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import crew, db, events, improve, initiative, mind, orchestrator, proc, quien, router, sound, tools, voice, work
 from .door import Free
+from .eco import LEARNT, Eco
 from .providers import SWITCH, ProviderError
 from .tools import REGISTRY, ToolError
 
@@ -54,11 +55,11 @@ def words(t):
     return re.findall(r"[a-z0-9ñ]+", router.norm(t))
 
 
-def echo(heard, said):
+def echo(heard, said, enough=0.56):
     """¿Lo que entra por el micrófono es la propia voz de JARVIS saliendo por el altavoz?"""
     h, s = words(heard), set(words(said))
     # Por el altavoz las palabras llegan rotas: «buenos» puede volver como «buenas» o «bueno». Las parecidas también cuentan.
-    return bool(h) and sum(w in s or len(w) > 3 and bool(get_close_matches(w, s, 1, 0.72)) for w in h) / len(h) > 0.55
+    return bool(h) and sum(w in s or len(w) > 3 and bool(get_close_matches(w, s, 1, 0.72)) for w in h) / len(h) >= enough
 
 
 def deafen():
@@ -138,6 +139,9 @@ class Turn:
 
 
 class Talk:
+    eco, mine, sure = None, False, False     # quita el altavoz del micrófono; en la frase que se oye, ¿ha hablado alguien por encima?
+    over = False        # lo que se está oyendo empezó mientras JARVIS hablaba
+
     def __init__(self, sock, device, conversation_id=None, mode="talk", text="", rate=0):
         self.sock, self.device, self.conversation_id = sock, device, conversation_id
         self.mode, self.first = mode, text
@@ -409,10 +413,22 @@ class Talk:
         x = np.frombuffer(raw[:voice.CHUNK * 2], np.int16)
         if len(x) != voice.CHUNK or self.deaf:
             return
+        if len(raw) == voice.CHUNK * 4:       # la segunda mitad es lo que sonaba por el altavoz
+            self.eco = self.eco or Eco(self.device and self.device.id)
+            x = self.eco(x, np.frombuffer(raw[voice.CHUNK * 2:], np.int16))
+            self.mine = self.mine or self.eco.near
         got = await asyncio.get_running_loop().run_in_executor(self.pool, self.ear.feed, x)
         for kind, text in got:
             said = " ".join(self.sent[-4:])
-            if kind != "speech" and self.playing and echo(text, said):
+            if kind == "speech":
+                self.over, self.mine, self.sure = self.playing, False, bool(self.eco and self.eco.known >= LEARNT)
+            # Una frase que empezó mientras él hablaba puede cerrarse cuando ya ha callado: sigue pudiendo ser su eco.
+            # Lo que empieza después es de Albert, aunque repita sus palabras («¿gas o bomba?» «Gas»). A medio oír basta la mitad: llega roto.
+            mine = echo(text, said, 0.5 if kind == "partial" else 0.56)
+            if self.sure:        # se sabe qué está sonando: manda la fuerza con que llega, no solo las palabras. «Espera» vale aunque él acabe de decir «se espera lluvia»
+                near = self.mine if kind == "final" else self.eco.near
+                mine = not near or mine and not (HUSH.match(router.norm(text)) or voice.order(text))
+            if kind != "speech" and (self.playing or self.over) and mine:
                 if kind == "final" and self.ducked:     # era yo mismo por el altavoz: el volumen vuelve a su sitio
                     self.ducked = False
                     await self.send("duck", on=False)
@@ -538,6 +554,8 @@ class Talk:
             await self.set_state("listening")
             return self.say(voice.pick(voice.READY))
         if ACK.match(t):
+            if self.playing and not any("?" in x for x in self.sent[-2:]):        # un «vale» suelto mientras habla, sin que él haya preguntado: ni se calla ni contesta a eso
+                return
             if self.turn and self.turn.held:        # «vale, vale»: me acompaña, no me corta. Sigo donde iba
                 held, self.turn.held = self.turn.held, None
                 self.fresh()

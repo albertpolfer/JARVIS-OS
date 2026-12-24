@@ -35,6 +35,39 @@ def test_echo_is_not_albert():
     assert live.echo("lluvia en Barcelona", said) and not live.echo("espera, mejor otra cosa", said)
 
 
+def _oye(said, *turns):
+    """Lo que JARVIS se toma como dicho por Albert. Cada turno: (evento, texto, si está hablando en ese momento)."""
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    import numpy as np
+    got, cut = [], []
+    k = object.__new__(live.Talk)
+    k.sent, k.ducked, k.deaf, k.over, k.approval, k.playing, k.touched = [said], False, False, False, None, False, 0
+
+    async def nada(*a, **b): return True
+
+    async def heard(t): got.append(t)
+
+    async def hush(): cut.append(1)
+    k.send, k._his, k.heard, k.hush, k.pool = nada, nada, heard, hush, ThreadPoolExecutor(1)
+
+    async def go():
+        for kind, text, k.playing in turns:
+            k.ear = type("Ear", (), {"feed": lambda s, x: [(kind, text)], "buf": [], "clip": []})()
+            await k._audio(np.zeros(live.voice.CHUNK, np.int16).tobytes())
+    asyncio.run(go())
+    k.pool.shutdown()
+    return got, len(cut)
+
+
+def test_su_propio_eco_no_cuenta_aunque_acabe_despues_de_callar():
+    said = "Mañana se espera lluvia. ¿Prefiere gas o bomba de calor?"
+    assert _oye(said, ("speech", "", True), ("final", "gas o bomba de calor", False)) == ([], 0)       # la cola del altavoz
+    assert _oye(said, ("speech", "", False), ("final", "gas", False)) == (["gas"], 0)                   # Albert contesta con sus palabras
+    assert _oye(said, ("speech", "", True), ("partial", "mañana al", True)) == ([], 0)                  # llega roto y no se corta solo
+    assert _oye(said, ("speech", "", True), ("partial", "para ya", True))[1] == 1                       # a Albert sí le hace caso
+
+
 def test_split_speaks_early():
     assert live.split("Son unas cuatrocientas mil personas, más o menos", True)[0] == "Son unas cuatrocientas mil personas,"
     assert live.split("Sí. Claro", True) == ("Sí.", " Claro") and live.split("a medias", False)[0] is None

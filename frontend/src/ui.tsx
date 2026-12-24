@@ -72,16 +72,30 @@ export function Danger({ children, onYes, ask = '¿Seguro?' }: { children: React
   return <Btn kind={sure ? 'warn' : 'bare'} onClick={() => sure ? (set(false), onYes()) : set(true)}>{sure ? ask : children}</Btn>
 }
 
+/** Separa las tablas de las demás líneas. */
+function tables(b: string): (string | string[][])[] {
+  const out: (string | string[][])[] = [], ls = b.split('\n'), row = (l: string) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim())
+  for (let i = 0; i < ls.length; i++) {
+    if (!/^\s*\|/.test(ls[i]) || !/^\s*\|[\s:|-]+$/.test(ls[i + 1] ?? '')) { out.push(ls[i]); continue }
+    const t = [row(ls[i++])]
+    while (/^\s*\|/.test(ls[i + 1] ?? '')) t.push(row(ls[++i]))
+    out.push(t)
+  }
+  return out
+}
+
 /** Markdown mínimo y seguro: nunca inserta HTML. */
-export function Rich({ text }: { text: string }) {
-  const inline = (s: string) => s.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)]+)/g).map((p, i) => {
-    if (p.startsWith('**')) return <b key={i}>{p.slice(2, -2)}</b>
+export function Rich({ text, onNote }: { text: string; onNote?: (name: string) => void }) {
+  const inline = (s: string): ReactNode[] => s.split(/(\[\[[^\]]+\]\]|\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)]+)/g).map((p, i) => {
+    if (p.startsWith('**')) return <b key={i}>{inline(p.slice(2, -2))}</b>
     if (p.startsWith('`') && p.length > 1) return <code key={i}>{p.slice(1, -1)}</code>
+    const n = onNote && /^\[\[([^\]|#\\]+)[^\]|\\]*(?:\\?\|([^\]]+))?\]\]$/.exec(p)
+    if (n) return <button type="button" className="nota-l" key={i} onClick={() => onNote(n[1].trim())}>{n[2] ?? n[1].split('/').at(-1)}</button>
     const m = /^\[([^\]]+)\]\((https?:[^\s)]+)\)$/.exec(p)
     if (m || /^https?:/.test(p)) return <a key={i} href={m ? m[2] : p} target="_blank" rel="noreferrer">{m ? m[1] : p.replace(/^https?:\/\/(www\.)?/, '').slice(0, 50)}</a>
     return p
   })
   return <div className="rich">{text.split(/(```[\s\S]*?```)/g).map((b, i) => b.startsWith('```')
     ? <pre key={i}>{b.slice(3, -3).replace(/^\w*\n/, '')}</pre>
-    : b.split('\n').map((l, j) => /^#{1,4} /.test(l) ? <h3 key={i + '-' + j}>{inline(l.replace(/^#+ /, ''))}</h3> : /^\s*[-*] /.test(l) ? <p key={i + '-' + j} className="li">{inline(l.replace(/^\s*[-*] /, ''))}</p> : l.trim() ? <p key={i + '-' + j}>{inline(l)}</p> : null))}</div>
+    : tables(b).map((l, j) => typeof l !== 'string' ? <div className="tabla" key={i + '-' + j}><table><thead><tr>{l[0].map((c, k) => <th key={k}>{inline(c)}</th>)}</tr></thead><tbody>{l.slice(1).map((r, n) => <tr key={n}>{r.map((c, k) => <td key={k}>{inline(c)}</td>)}</tr>)}</tbody></table></div> : /^#{1,4} /.test(l) ? <h3 key={i + '-' + j}>{inline(l.replace(/^#+ /, ''))}</h3> : /^\s*[-*] /.test(l) ? <p key={i + '-' + j} className="li">{inline(l.replace(/^\s*[-*] /, ''))}</p> : l.trim() ? <p key={i + '-' + j}>{inline(l)}</p> : null))}</div>
 }
