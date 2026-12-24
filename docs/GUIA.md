@@ -70,7 +70,7 @@ A la espera, el audio se analiza en el PC y no se guarda ni sale. Si lo apagas, 
 - **Pídele otra cosa mientras trabaja:** contesta a lo nuevo y te cuenta lo anterior cuando lo tenga.
 - **Permisos de palabra:** si pregunta «¿Lo hago?», contesta «sí, adelante» o «no». Lo más delicado se confirma solo en la pantalla.
 - **Voces:** hay nueve naturales que funcionan en el PC, sin cuenta ni coste. Si una falla, habla la de reserva.
-- **Hacer caso solo a tu voz** (Ajustes > Voz, apagado de serie): lees tres frases y desde entonces ignora otras voces. Filtra bastante, pero no es una cerradura: una voz parecida puede pasar, y nunca sirve para dar permisos. La huella se queda en el PC y se borra ahí mismo.
+- **Hacer caso solo a tu voz** (Ajustes > Voz, apagado de serie): lees tres frases y desde entonces ignora otras voces. Filtra bastante, pero no es una cerradura: las órdenes muy cortas pasan siempre, una voz parecida puede pasar, y nunca sirve para dar permisos. La huella se queda en el PC y se borra ahí mismo.
 - **Verlo en vez de oírlo:** pídele una comparación, una evolución o cómo se conecta algo y lo dibuja: gráfico, esquema, línea de tiempo o pasos animados.
 - En Ajustes > Voz eliges voz, velocidad, micrófono, cuánto te atiende tras «Jarvis» y cuánto silencio aguanta una conversación.
 

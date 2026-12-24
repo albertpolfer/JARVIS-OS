@@ -16,7 +16,7 @@ Versión 2.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 T
 - Una conversación entera con el micrófono del navegador: atiende, contesta y, con «deja de escuchar», el micrófono se cierra.
 - El móvil: pantallas, aviso de «no llego al PC» y mensajes que esperan y se entregan al volver.
 - Iniciativa, uso de Claude, Misión y las órdenes a un especialista con `@`.
-- Hacer caso solo a una voz: con voces inventadas acepta la aprendida y filtra cerca de dos de cada tres frases ajenas.
+- Hacer caso solo a una voz, con nueve voces sintéticas en el PC: acepta siempre las frases largas de la aprendida y rechaza tres de cada cuatro ajenas. Las órdenes de menos de dos segundos pasan siempre, para no ignorar las tuyas. Falta probarlo con personas.
 
 ## Sin probar
 
