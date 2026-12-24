@@ -46,10 +46,10 @@ def send(title, body="", level="info"):
 
 
 def aloud(title, body, level):
-    """Cómo lo diría una persona. Solo recordatorios y el parte del día: leer en voz alta cada aviso cansa."""
+    """Cómo lo diría una persona. Solo recordatorios, el parte del día y las ideas: leer en voz alta cada aviso cansa."""
     if level == "reminder":
         return f"Albert, un recordatorio: {title}."
-    return f"{title}. {body}" if level == "brief" else ""
+    return f"{title}. {body}" if level in ("brief", "idea") else ""
 
 
 def _push(subs, title, level):

@@ -10,25 +10,39 @@ _gains: dict = {}               # lo aprendido de cada voz: la primera frase ya 
 
 
 class Level:
-    """Mantiene la voz al mismo volumen. Corrige despacio para no aplastar la entonación, y nunca satura."""
+    """Mantiene la voz al mismo volumen. Oye el primer tercio de segundo de cada frase antes de soltarlo, para que empiece ya en su sitio;
+    después corrige despacio, para no aplastar la entonación. Nunca satura."""
+    AHEAD = .3
 
     def __init__(self, voice, rate):
-        self.voice, self.rate, self.gain = voice, rate, _gains.get(voice, 1.0)
-        self.power, self.heard = (TARGET / self.gain) ** 2, .8 if voice in _gains else 0.0
+        self.voice, self.rate, self.gain = voice, rate, None
+        self.usual, self.power, self.heard, self.held = _gains.get(voice), 0.0, 0.0, []
 
-    def __call__(self, x):
-        if not len(x):
-            return x
+    def _measure(self, x):
         n = max(1, self.rate // 25)
         for i in range(0, len(x), n):
-            p = float(np.mean(x[i:i + n] ** 2))
+            p, s = float(np.mean(x[i:i + n] ** 2)), len(x[i:i + n]) / self.rate
             if p > max(self.power * .02, 1e-6):         # solo cuenta la voz: los silencios no suben el volumen
-                self.heard += len(x[i:i + n]) / self.rate
-                self.power += (p - self.power) * min(1.0, len(x[i:i + n]) / self.rate / min(1.1, max(.04, self.heard)))
-        want, old = float(np.clip(TARGET / max(self.power, 1e-9) ** .5, .25, 6)), self.gain
-        room = 10 ** (len(x) / self.rate * (30 if self.heard < .5 else 8) / 20)       # como mucho, 8 dB por segundo
-        self.gain = min(max(want, old / room), old * room)
-        if self.heard > .5:
+                self.heard += s
+                self.power += (p - self.power) * min(1.0, s / min(1.6, self.heard))
+
+    def _want(self):
+        return float(np.clip(TARGET / max(self.power, 1e-9) ** .5, .25, 6))
+
+    def __call__(self, x, last=False):
+        self._measure(x)
+        if self.gain is None:
+            self.held.append(x)
+            if self.heard < self.AHEAD and not last and sum(map(len, self.held)) < self.rate:
+                return np.zeros(0, np.float32)
+            x, self.held = np.concatenate(self.held), []
+            # Un tercio de segundo engaña un poco (una palabra fuerte, un susurro): pesa también lo que suele hacer falta con esta voz.
+            self.gain = self._want() if self.usual is None else self._want() ** .8 * self.usual ** .2
+        if not len(x):
+            return x
+        old, room = self.gain, 10 ** (len(x) / self.rate * 8 / 20)      # como mucho, 8 dB por segundo
+        self.gain = min(max(self._want(), old / room), old * room)
+        if last and self.heard > .8:
             _gains[self.voice] = self.gain
         return soft(x * np.linspace(old, self.gain, len(x), dtype=np.float32))
 
@@ -109,7 +123,7 @@ def flow(chunks, voice, rate, to, speed=1.0, gain=1.0):
         y = res(level(pace(c)))
         if len(y):
             yield soft(y * gain)
-    y = res(level(pace(np.zeros(rate // 50, np.float32), True)), True)
+    y = res(level(pace(np.zeros(rate // 50, np.float32), True), True), True)
     if len(y):
         yield soft(y * gain)
 

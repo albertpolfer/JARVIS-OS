@@ -56,7 +56,7 @@ export function Face({ mood, small = false }: { mood: Mood; small?: boolean }) {
       const draw = (t: number) => {
         raf = requestAnimationFrame(draw)
         const m = now.current, calm = m === 'idle' || m === 'standby' || m === 'muted' || m === 'offline'
-        if (document.hidden || !W || g.isContextLost() || t - last < (still.matches ? 400 : m === 'muted' || m === 'offline' ? 60 : small && calm ? 62 : calm ? rested() ? 48 : 30 : 14)) return
+        if (document.hidden || !W || g.isContextLost() || t - last < (still.matches ? 400 : m === 'muted' || m === 'offline' ? rested() ? 100 : 60 : small && calm ? 62 : calm ? rested() ? 48 : 30 : 14)) return
         const dt = Math.min(.08, (t - (prev || t)) / 1000); prev = last = t; T += dt
         // Si el equipo va justo, baja la resolución antes que los fotogramas.
         slow = slow * .96 + dt * .04; if (!calm && T > 4 && slow > .034 && q > .6) { q *= .8; slow = .016; fit() }

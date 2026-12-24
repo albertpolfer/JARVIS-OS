@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from conftest import wait
 
-from jarvis import config, crew, db, digest, door, gate, memory, mind, persona, undo, work
+from jarvis import config, crew, db, decir, digest, door, gate, memory, mind, persona, undo, voice, work
 from jarvis.providers import claude, local
 from jarvis.tools import ALWAYS, REGISTRY, ToolError, files
 
@@ -443,3 +443,25 @@ def test_memory_map(api):
     assert all(ids.index(a) // 4 == ids.index(b) // 4 for a, b in r["links"])
     for i in ids:
         memory.delete(i)
+
+
+def test_reads_money_after_cleaning_the_text():
+    assert decir.spell(voice.plain("Son **1.250,50 €** y quedan 12 GB")) == "Son mil doscientos cincuenta euros con cincuenta y quedan doce gigas"
+
+
+@pytest.mark.parametrize("t", ["Diarvis desconéctate", "Clarvis, desconéctate", "Ya ves desconéctate", "Carris, deja de escucharme"])
+def test_misheard_name_still_switches_off(t):
+    named, rest = voice.called(t)
+    assert named and voice.order(rest) == "deaf"
+    assert not voice.called(t.split(" des")[0].split(", ")[0] + " lo que pasa")[0]
+
+
+def test_every_sentence_starts_at_the_same_volume():
+    import numpy as np
+    from jarvis import sound
+    rng, out = np.random.default_rng(0), []
+    for k, db_ in enumerate((-28, -16, -24, -17, -27, -20)):
+        x = (rng.normal(0, 1, 48000) * 10 ** (db_ / 20)).astype(np.float32)
+        y = np.concatenate(list(sound.flow((x[i:i + 1920] for i in range(0, len(x), 1920)), "prueba-nivel", 24000, 24000)))
+        out.append(20 * np.log10(np.sqrt((y[:12000] ** 2).mean())))     # el primer medio segundo, donde se notaba la bajada
+    assert np.ptp(out) < 4 and abs(np.mean(out) + 19) < 2, out

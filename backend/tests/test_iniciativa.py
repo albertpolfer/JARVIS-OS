@@ -165,3 +165,66 @@ def test_no_tool_changes_settings_or_permissions():
 @pytest.mark.parametrize("t,less,more", [("no me molestes", True, False), ("jarvis, no me interrumpas tanto", True, False), ("se mas discreto por favor", True, False), ("ten mas iniciativa", False, True), ("se mas proactivo", False, True), ("no me molestes a marta", False, False), ("no me avises de eso", False, False)])
 def test_level_by_voice(t, less, more):
     assert (bool(live.LESS.match(t)), bool(live.MORE.match(t))) == (less, more)
+
+
+def asked(prompt, days, status="completed", origin="Voz", error=None, job=False):
+    ids = []
+    with db.session() as s:
+        for d in days:
+            at = initiative._utc(DAY - timedelta(days=d))
+            t = db.Task(title=prompt[:40], prompt=prompt, status=status, origin=origin, error=error, created=at, finished=at)
+            s.add(t)
+            s.flush()
+            if job:
+                s.add(db.Job(task_id=t.id, cwd="."))
+            ids.append(t.id)
+    return ids
+
+
+@pytest.fixture
+def alone():
+    """Sin encargos de otras pruebas, que falsearían las cuentas."""
+    with db.session() as s:
+        s.query(db.Job).delete()
+        s.query(db.Task).delete()
+    yield
+    with db.session() as s:
+        s.query(db.Job).delete()
+        s.query(db.Task).delete()
+
+
+def test_offers_to_do_a_habit_alone_once(alone):
+    level("iniciativa")
+    asked("Jarvis, revísame el correo del trabajo, por favor", (1, 2))
+    assert initiative.habit(DAY) is None                                    # dos días aún no es costumbre
+    asked("Revísame el correo del trabajo", (3,))
+    assert initiative.habit(DAY)[1] == 3
+    n = initiative.look(DAY, 0)
+    assert n["level"] == "idea" and "3 días distintos" in n["body"]
+    assert initiative.look(DAY + timedelta(days=9), 0) is None              # y no insiste
+    assert "revís" in initiative.said()[0][1].lower() and not initiative.said(skip={n["id"]})
+
+
+def test_habit_ignores_own_scheduled_and_quick_questions(alone):
+    asked("prepara el resumen del día", (1, 2, 3), origin="Programado")
+    asked("qué hora es ahora", (1, 2, 3))
+    assert initiative.habit(DAY) is None
+    asked("mira los incidentes abiertos de hoy", (1, 2, 3))
+    s = scheduler.create(title="x", kind="prompt", prompt="Mira los incidentes abiertos de hoy", cron="0 9 * * *")
+    assert initiative.habit(DAY) is None
+    scheduler.delete(s["id"])
+
+
+def test_says_when_the_same_thing_keeps_failing(alone):
+    asked("a b c", (0, 0), "failed", error="No llego a 10.0.0.1")
+    assert initiative.failing(DAY) is None
+    asked("a b c", (0,), "failed", error="No llego a 10.0.0.2")
+    assert initiative.failing(DAY)[1] == 3
+    n = initiative.look(DAY, 0)
+    assert n["level"] == "warning" and not initiative.said()                # el texto de un error no entra en la charla
+
+
+def test_reminds_work_left_halfway(alone):
+    level("iniciativa")
+    asked("ordena las fotos", (2,), "paused", job=True)
+    assert "ordena las fotos" in initiative.look(DAY, 0)["body"] and initiative.look(DAY, 0) is None

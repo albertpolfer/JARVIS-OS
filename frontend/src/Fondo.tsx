@@ -24,7 +24,7 @@ export function Fondo({ mood }: { mood: Mood }) {
     const U = (n: string) => g.getUniformLocation(p, n), uT = U('uT'), uA = U('uA'), uH = U('uH'), uM = U('uM'), hue = [...LOOK[now.current].hue], m = [0, 0], to = [0, 0], still = matchMedia('(prefers-reduced-motion: reduce)').matches
     const fit = () => { cv.width = Math.max(2, Math.round(innerWidth / 2)); cv.height = Math.max(2, Math.round(innerHeight / 2)); g.viewport(0, 0, cv.width, cv.height) }, move = (e: PointerEvent) => { to[0] = e.clientX / innerWidth - .5; to[1] = e.clientY / innerHeight - .5 }
     let raf = 0, last = 0
-    const draw = (t: number) => { raf = requestAnimationFrame(draw); if (document.hidden || t - last < (still ? 1000 : rested() ? 80 : 41)) return; last = t; const l = LOOK[now.current].hue; for (let i = 0; i < 3; i++) hue[i] += (l[i] - hue[i]) * .06; for (let i = 0; i < 2; i++) m[i] += (to[i] - m[i]) * .05
+    const draw = (t: number) => { raf = requestAnimationFrame(draw); if (document.hidden || t - last < (still ? 1000 : rested() ? 120 : 41)) return; last = t; const l = LOOK[now.current].hue; for (let i = 0; i < 3; i++) hue[i] += (l[i] - hue[i]) * .06; for (let i = 0; i < 2; i++) m[i] += (to[i] - m[i]) * .05
       g.uniform1f(uT, still ? 20 : t / 1000); g.uniform1f(uA, innerWidth / innerHeight); g.uniform3fv(uH, hue); g.uniform2fv(uM, m); g.drawArrays(g.TRIANGLES, 0, 3) }
     fit(); addEventListener('resize', fit); addEventListener('pointermove', move, { passive: true }); raf = requestAnimationFrame(draw)
     return () => { cancelAnimationFrame(raf); removeEventListener('resize', fit); removeEventListener('pointermove', move) }

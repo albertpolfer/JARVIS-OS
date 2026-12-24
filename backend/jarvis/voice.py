@@ -26,7 +26,7 @@ EDGE = {"edge-alvaro": ("es-ES-AlvaroNeural", "Álvaro, España (online)"), "edg
 POCKET = config.MODELS / "pocket"
 NATURAL = {f"pocket-{k}": f"{v} (natural, local)" for k, v in {"marius": "Marius", "charles": "Charles", "javert": "Javert", "paul": "Paul", "george": "George", "michael": "Michael", "anna": "Anna", "vera": "Vera", "eponine": "Eponine"}.items()}
 VOICES = {**NATURAL, **{k: v[1] for k, v in EDGE.items()}, **{f"supertonic-{i}": f"{'Mujer' if i < 5 else 'Hombre'} {i % 5 + 1} (local, ligera)" for i in (5, 6, 7, 8, 9, 0, 1, 2, 3, 4)}}
-BEST, LOCAL = "pocket-marius", "supertonic-8"        # la mejor, y la de reserva cuando algo falla
+BEST, LOCAL = "pocket-george", "supertonic-8"        # la mejor, y la de reserva cuando algo falla
 _m: dict = {}
 _locks = collections.defaultdict(threading.Lock)
 _wake: threading.Thread | None = None
@@ -231,7 +231,7 @@ def plain(text):
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"https?://\S+", "", text)
-    for a, b in ((r"(?<=\d) ?%", " por ciento"), (r"\bGB\b", "gigas"), (r"\bMB\b", "megas"), (r"(?<=\d) ?€", " euros"), (r"(?<=\d) ?°C", " grados")):
+    for a, b in ((r"(?<=\d) ?%", " por ciento"), (r"(?<=\d) ?°C", " grados")):
         text = re.sub(a, b, text)
     return re.sub(r"[*_#`>|«»]+", "", text).strip()[:3000]
 
@@ -371,7 +371,7 @@ def canned(text):
 # El reconocedor escribe «Jarvis» de muchas maneras: yarvis, y arvis, yar vis, jarris, darvis, karvis, ya vis…
 _NAME = r"(?:(?:(?:y|j|h|g|d|k|c|q|ll|ch|sh|dj|i) ?)?[ae]r+ ?(?:[vbw]it?|ri|vy)[szc]h?|(?:y|ll|j)a ?[vb]is|(?:y|ll|j|dj|ch) ?[ae]r+ ?[dg]i[szt])"
 _AT = re.compile(rf"^(?:(?:ya|que|the|te|y a|oye|hoy(?: es| a)?|hey|ey|eh|ok|okay|y|a|ah|ay|hola|vale|venga|a ver|bueno|perdona|para|espera|no|buenos dias|buenas tardes|buenas noches|buenas)[ ,.!¿?¡]+)?{_NAME}\b[ ,.:;!¿?¡]*")
-_SOFT = re.compile(r"^(?:(?:oye|hey|ey|ok|vale|y|a|no|por favor)[ ,.!]+)?(?:h?ar[bv](?:ey|i|y)s?|hard[iy]s?|harry|yar[bv]i|jar[bv]i|charli[es]*|ya[bv]is?|gar[bv]is?|y? ?a?ard[iy]s?)\b[ ,.:;!¿?¡]*")      # «Harvey», «Hardy»: solo cuentan si detrás viene una orden
+_SOFT = re.compile(r"^(?:(?:oye|hey|ey|ok|vale|y|a|no|por favor)[ ,.!]+)?(?:h?ar[bv](?:ey|i|y)s?|hard[iy]s?|harry|yar[bv]i|jar[bv]i|charli[es]*|ya[bv]is?|gar[bv]is?|(?:di|cl|c|g)ar[bv]i[sc]|(?:h|j|y)er[bv]i[sc]|cha[bv]is?|ya [bv]e[sz]|carris|y? ?a?ard[iy]s?|[jy]ard[iy](?: ?s)?)\b[ ,.:;!¿?¡]*")      # «Harvey», «Hardy»: solo cuentan si detrás viene una orden
 _END = re.compile(rf"[ ,.¿?¡!]+{_NAME}[ .!?]*$")
 SILENCE = re.compile(r"^(?:(?:vale|ok|no|oye|jarvis|por favor|ya)[ ,.]+)*(?:silencio|calla(?:te)?|chis+t?|sh+|basta|ya (?:vale|esta)|no hables(?: mas)?|deja de hablar|suficiente)(?:[ ,.]+(?:ya|jarvis|por favor|un (?:rato|momento)))*$")
 # Dejar de escuchar: se dice de mil maneras y tiene que valer cualquiera. Ante la duda, se apaga: encenderlo es un clic.

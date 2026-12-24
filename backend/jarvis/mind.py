@@ -8,7 +8,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from . import config, db, memory, providers
+from . import config, db, initiative, memory, providers
 from .door import Door
 from .persona import Gestures, character
 
@@ -147,6 +147,9 @@ class Mind:
             await self.warm()
             self.door.turn(task_id, hear, scope)
             notes, self.notes = self.notes + await asyncio.to_thread(self._remember, text), []
+            for id_, x in await asyncio.to_thread(initiative.said, 45, self.known):
+                self.known.add(id_)
+                notes.append(f"Hace un rato le has avisado tú: {x}")
             if scope is None and several(text):
                 notes.append("Son varios encargos: repártelos ya con work_plan y sigue conversando")
             head = f"[{'voz' if spoken else 'texto'} {datetime.now():%A %d/%m/%Y %H:%M}]" + (f" [Contexto: {' | '.join(notes)}]" if notes else "")
