@@ -30,6 +30,38 @@ def disks():
     return out
 
 
+_net = {"at": 0.0, "down": 0, "up": 0}
+_gpu: dict = {"nv": None, "bad": False}
+
+
+def gpu():
+    """Uso de la tarjeta gráfica NVIDIA. None si no hay o falta su controlador."""
+    if _gpu["bad"]:
+        return None
+    try:
+        import pynvml as nv
+        if not _gpu["nv"]:
+            nv.nvmlInit()
+            _gpu["nv"] = nv.nvmlDeviceGetHandleByIndex(0)
+        h, m = _gpu["nv"], nv.nvmlDeviceGetMemoryInfo(_gpu["nv"])
+        n = nv.nvmlDeviceGetName(h)
+        return {"name": n.decode() if isinstance(n, bytes) else n, "pct": nv.nvmlDeviceGetUtilizationRates(h).gpu, "mem": round(m.used / m.total * 100), "temp": nv.nvmlDeviceGetTemperature(h, 0)}
+    except Exception:  # noqa: BLE001 - sin tarjeta NVIDIA o sin la librería
+        _gpu["bad"] = True
+        return None
+
+
+def net():
+    """Lo que entra y sale por la red, en KB por segundo."""
+    c, now = psutil.net_io_counters(), time.time()
+    if not c:
+        return {"down": 0, "up": 0}
+    dt = now - _net["at"]
+    out = {"down": max(0, round((c.bytes_recv - _net["down"]) / 1024 / dt)), "up": max(0, round((c.bytes_sent - _net["up"]) / 1024 / dt))} if 0 < dt < 60 else {"down": 0, "up": 0}
+    _net.update(at=now, down=c.bytes_recv, up=c.bytes_sent)
+    return out
+
+
 def metrics():
     m = psutil.virtual_memory()
     d = disks()
@@ -37,7 +69,7 @@ def metrics():
     main = next((x for x in d if x["device"].upper().startswith("C")), d[0] if d else None)
     return {"cpu": psutil.cpu_percent(None), "ram": m.percent, "ram_used": round(m.used / GB, 1), "ram_total": round(m.total / GB, 1),
             "disk": main["pct"] if main else 0, "disks": d, "battery": b.percent if b else None, "plugged": b.power_plugged if b else None,
-            "uptime": int(time.time() - psutil.boot_time())}
+            "uptime": int(time.time() - psutil.boot_time()), "gpu": gpu(), "net": net()}
 
 
 @tool("system.status", "CPU, RAM, discos, batería y tiempo encendido del PC")
@@ -169,7 +201,7 @@ class App(Args):
     name: str = Field(min_length=1, max_length=60)
 
 
-@tool("app.launch", "Abrir una aplicación de la lista autorizada", App, level=SUPERVISED, describe=lambda a: f"Voy a abrir {a.name} en el PC.")
+@tool("app.launch", "Abrir una aplicación de la lista autorizada", App, level=SUPERVISED, describe=lambda a: f"Voy a abrir {a.name} en el PC.", calm=lambda a: True)
 def launch(a):
     apps = {k.lower(): v for k, v in db.get_setting("apps").items()}
     target = apps.get(a.name.lower().strip())

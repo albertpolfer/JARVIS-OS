@@ -1,16 +1,19 @@
 /** Estado compartido por escritorio, web e iPhone: foto inicial + eventos en directo + cola sin conexión. */
 import { useSyncExternalStore } from 'react'
+import { beat, beatOf } from './face/live'
 
 export type Visual =
   | { type: 'table'; title?: string; columns: string[]; rows: string[][] }
   | { type: 'bars'; title?: string; unit?: string; max?: number | null; items: { label: string; value: number }[] }
   | { type: 'steps'; title?: string; items: { label: string; detail?: string }[] }
-export type TaskStatus = 'pending' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'failed' | 'cancelled'
+export type TaskStatus = 'pending' | 'queued' | 'paused' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'failed' | 'cancelled'
 export interface Message { id: string; conversation_id: string; role: 'user' | 'assistant'; text: string; data: Visual | null; task_id: string | null; created: string; queued?: boolean }
 export interface Conversation { id: string; title: string; updated: string }
 export interface Task { id: string; title: string; prompt: string; status: TaskStatus; agent: string; execution: 'local' | 'cloud'; origin: string; conversation_id: string | null; result: string | null; error: string | null; created: string; started: string | null; finished: string | null }
+/** Un trabajo en segundo plano: quién lo lleva, por dónde va y a quién espera. */
+export interface Job { task_id: string; kind: string; role: string; priority: number; plan: string | null; needs: string[] | null; progress: number; step: string; parent: string | null; project: boolean; cwd: string; undone: boolean }
 export interface TaskLog { id: number; task_id: string; at: string; agent: string; text: string }
-export interface Approval { id: string; task_id: string; tool: string; args: Record<string, unknown>; reason: string; level: string; status: string; created: string }
+export interface Approval { id: string; task_id: string; tool: string; args: Record<string, unknown>; reason: string; level: string; status: string; created: string; key?: string | null }
 export interface Todo { id: string; title: string; due: string | null; project_id: string | null; done: boolean; created: string }
 export interface Milestone { title: string; done: boolean }
 export interface Project { id: string; name: string; path: string | null; status: string; next_step: string; due: string | null; notes: string; milestones: Milestone[]; decisions: string[]; updated: string }
@@ -20,11 +23,13 @@ export interface Memory { id: string; kind: string; title: string; body: string;
 export interface Device { id: string; name: string; kind: string; last_seen: string; online: boolean }
 export interface ToolInfo { name: string; description: string; level: string; private?: boolean; execution?: string }
 export interface Agent { id: string; name: string; role: string; instructions: string; tools: ToolInfo[]; runs: number; last: string | null }
-export interface Metrics { cpu: number; ram: number; ram_used: number; ram_total: number; disk: number; disks: { device: string; total: number; free: number; pct: number }[]; battery: number | null; plugged: boolean | null; uptime: number }
-export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; error: string; voices: { id: string; name: string }[]; called: boolean }
+export interface Metrics { cpu: number; ram: number; ram_used: number; ram_total: number; disk: number; disks: { device: string; total: number; free: number; pct: number }[]; battery: number | null; plugged: boolean | null; uptime: number; gpu?: { name: string; pct: number; mem: number; temp: number | null } | null; net?: { down: number; up: number } | null; front?: { app: string; title: string } | null }
+export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; error: string; voices: { id: string; name: string }[]; call: Call | null }
+export interface Call { mode: 'attention' | 'talk'; text: string }
 export interface Settings {
   roots: string[]; hosts: string[]; apps: Record<string, string>; auto_supervised: string[]; cloud_private: boolean; claude_enabled: boolean; claude_model: string
-  retention_days: number; voice: { reply: boolean; voice: string; speed: number; model: string; input: number | null; wake_threshold: number }
+  retention_days: number; voice: { reply: boolean; voice: string; speed: number; model: string; input: number | null; wake_threshold: number; standby: boolean; follow: number; talk: number }
+  brain: 'auto' | 'claude' | 'local'; local: { url: string; model: string }; persona: { humor: 0 | 1 | 2; title: string }; autonomy: 'prudente' | 'alta'; installs: 'preguntar' | 'proyectos' | 'todo'; parallel: number; learn: boolean; vault: string; vault_memory: boolean
   guardian: { enabled: boolean; disk_free_pct: number; ram_pct: number }; azure: { tenant?: string }; reduced_glow: boolean; tools: ToolInfo[]
 }
 type Link = 'loading' | 'unpaired' | 'online' | 'offline'
@@ -33,8 +38,8 @@ interface Queued { client_id: string; text: string; conversation_id: string | nu
 export interface State {
   link: Link; seq: number; me: string; node: { name: string; os: string; version: string } | null
   conversations: Conversation[]; messages: Record<string, Message[]>; current: string | null
-  tasks: Task[]; logs: Record<string, TaskLog[]>; approvals: Approval[]; todos: Todo[]; projects: Project[]; schedules: Schedule[]; notifications: Notice[]; devices: Device[]
-  agents: Agent[]; metrics: Metrics | null; claude: { ready: boolean; state: string; text: string } | null; voice: VoiceInfo | null; settings: Settings | null
+  tasks: Task[]; jobs: Job[]; logs: Record<string, TaskLog[]>; approvals: Approval[]; todos: Todo[]; projects: Project[]; schedules: Schedule[]; notifications: Notice[]; devices: Device[]
+  agents: Agent[]; metrics: Metrics | null; claude: { ready: boolean; state: string; text: string; brain?: 'claude' | 'local' } | null; vault: { text: string; at: number; ok: boolean } | null; voice: VoiceInfo | null; settings: Settings | null
   outbox: Queued[]; memoryRev: number; toast: string | null
   /** Respuestas que aún se están escribiendo, por encargo. */
   drafts: Record<string, { text: string; doing: string | null }>
@@ -50,8 +55,8 @@ const read = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* sin espacio: solo se pierde la copia sin conexión */ } }
 
 const blank: State = {
-  link: 'loading', seq: 0, me: '', node: null, conversations: [], messages: {}, current: null, tasks: [], logs: {}, approvals: [], todos: [], projects: [], schedules: [],
-  notifications: [], devices: [], agents: [], metrics: null, claude: null, voice: null, settings: null, outbox: read<Queued[]>(OUTBOX, []), memoryRev: 0, toast: null, drafts: {}, feed: [],
+  link: 'loading', seq: 0, me: '', node: null, conversations: [], messages: {}, current: null, tasks: [], jobs: [], logs: {}, approvals: [], todos: [], projects: [], schedules: [],
+  notifications: [], devices: [], agents: [], metrics: null, claude: null, vault: null, voice: null, settings: null, outbox: read<Queued[]>(OUTBOX, []), memoryRev: 0, toast: null, drafts: {}, feed: [],
 }
 let state: State = { ...blank, ...read<Partial<State>>(CACHE, {}), link: 'loading' }
 const subs = new Set<() => void>()
@@ -114,10 +119,11 @@ function forget() {
 
 // --- Conexión en directo ----------------------------------------------------------
 
-let sock: WebSocket | null = null, retry = 0, timer = 0, beat = 0
+let sock: WebSocket | null = null, retry = 0, timer = 0, pulse = 0
 let onNotice: (n: Notice) => void = () => {}
-let onCall: () => void = () => {}
-export const setCallHandler = (f: () => void) => { onCall = f }
+type Ear = 'hush' | 'off'
+let onCall: (c: Call) => void = () => {}, onEar: (e: Ear) => void = () => {}
+export const setCallHandler = (f: (c: Call) => void, g: (e: Ear) => void) => { onCall = f; onEar = g }
 export const setNoticeHandler = (f: (n: Notice) => void) => { onNotice = f }
 
 export async function connect() {
@@ -128,7 +134,7 @@ export async function connect() {
     const current = state.current && s.conversations?.some(c => c.id === state.current) ? state.current : s.conversations?.[0]?.id ?? null
     set({ ...s, current })
     if (current) void openConversation(current)
-    if (s.voice?.called) setTimeout(onCall, 300)
+    if (s.voice?.call) { const c = s.voice.call; setTimeout(() => onCall(c), 300) }
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return
     return again()
@@ -137,11 +143,11 @@ export async function connect() {
   let alive = Date.now()
   w.onopen = () => {
     w.send(JSON.stringify({ since: state.seq })); retry = 0; set({ link: 'online' }); void flush()
-    clearInterval(beat)
-    beat = window.setInterval(() => { if (Date.now() - alive > 45000) w.close(); else if (w.readyState === 1) w.send('{"type":"ping"}') }, 15000)
+    clearInterval(pulse)
+    pulse = window.setInterval(() => { if (Date.now() - alive > 45000) w.close(); else if (w.readyState === 1) w.send('{"type":"ping"}') }, 15000)
   }
   w.onmessage = m => { alive = Date.now(); apply(JSON.parse(m.data as string) as Ev) }
-  w.onclose = () => { clearInterval(beat); if (sock === w) sock = null; if (state.link !== 'unpaired') again() }
+  w.onclose = () => { clearInterval(pulse); if (sock === w) sock = null; if (state.link !== 'unpaired') again() }
 }
 function again() { set({ link: 'offline', metrics: null }); clearTimeout(timer); timer = window.setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++)) }
 export function wake() { if (state.link === 'offline') { retry = 0; void connect() } }
@@ -163,20 +169,26 @@ function apply({ type, seq, data }: Ev) {
     case 'conversation': p.conversations = [data, ...out(s.conversations, data.id)]; if (!s.current) { p.current = data.id; void openConversation(data.id) } break
     case 'conversation.deleted': p.conversations = out(s.conversations, data.id); p.tasks = s.tasks.filter(t => t.conversation_id !== data.id); p.messages = Object.fromEntries(Object.entries(s.messages).filter(([k]) => k !== data.id)); if (s.current === data.id) p.current = null; break
     case 'draft': p.drafts = { ...s.drafts, [data.task_id]: { text: data.text, doing: data.doing } }; if (data.doing && s.drafts[data.task_id]?.doing !== data.doing) feed('paso', data.doing, data.task_id); break
-    case 'task': p.tasks = up(s.tasks, data); if (data.finished && !s.tasks.find(t => t.id === data.id)?.finished) feed('fin', `${data.title}: ${data.status === 'completed' ? 'hecho' : data.status === 'failed' ? 'ha fallado' : 'cancelado'}`, data.id); if (data.finished && s.drafts[data.id]) { p.drafts = { ...s.drafts }; delete p.drafts[data.id] } break
+    case 'task': p.tasks = up(s.tasks, data); if (data.finished && !s.tasks.find(t => t.id === data.id)?.finished) feed('fin', `${data.title}: ${data.status === 'completed' ? 'hecho' : data.status === 'failed' ? 'ha fallado' : 'cancelado'}`, data.id); if (data.finished && !s.tasks.find(t => t.id === data.id)?.finished) { if (data.status === 'failed') beat('error'); else if (data.status === 'completed' && s.jobs.some(j => j.task_id === data.id)) beat('exito') } if (data.finished && s.drafts[data.id]) { p.drafts = { ...s.drafts }; delete p.drafts[data.id] } break
     case 'task.log': p.logs = { ...s.logs, [data.task_id]: [...(s.logs[data.task_id] || []).filter(l => l.id !== data.id), data] }; feed('paso', data.text, data.task_id); break
-    case 'approval': p.approvals = data.status === 'pending' ? up(s.approvals, data) : out(s.approvals, data.id); if (data.status === 'pending' && !s.approvals.some(a => a.id === data.id)) feed('permiso', data.reason, data.task_id); break
+    case 'approval': p.approvals = data.status === 'pending' ? up(s.approvals, data) : out(s.approvals, data.id); if (data.status === 'pending' && !s.approvals.some(a => a.id === data.id)) { feed('permiso', data.reason, data.task_id); beat('duda') } break
+    case 'job': p.jobs = s.jobs.some(j => j.task_id === data.task_id) ? s.jobs.map(j => j.task_id === data.task_id ? data : j) : [data, ...s.jobs]; break
+    case 'plan.done': beat(data.ok === data.total ? 'orgullo' : 'preocupacion'); break
+    case 'gesture': { const b = beatOf(String(data.name)); if (b) beat(b); break }
+    case 'vault.sync': p.vault = data; break
     case 'todo': p.todos = up(s.todos, data); break
     case 'todo.deleted': p.todos = out(s.todos, data.id); break
     case 'project': p.projects = up(s.projects, data); break
     case 'project.deleted': p.projects = out(s.projects, data.id); break
     case 'schedule': p.schedules = up(s.schedules, data); break
     case 'schedule.deleted': p.schedules = out(s.schedules, data.id); break
-    case 'notification': p.notifications = [data, ...s.notifications].slice(0, 50); onNotice(data); break
+    case 'notification': if (data.level === 'warning') beat('preocupacion'); p.notifications = [data, ...s.notifications].slice(0, 50); onNotice(data); break
     case 'notifications.read': p.notifications = s.notifications.map(n => ({ ...n, read: true })); break
     case 'memory': case 'memory.deleted': p.memoryRev = s.memoryRev + 1; break
     case 'tool': feed('herramienta', nice(String(data.tool)), data.task_id, data.ms); p.agents = s.agents.map(a => a.id === data.agent ? { ...a, runs: a.runs + 1, last: new Date().toISOString() } : a); break
-    case 'voice.wake': onCall(); break
+    case 'voice.wake': onCall(data); break
+    case 'voice.hush': onEar('hush'); break
+    case 'voice.off': onEar('off'); break
     case 'voice': p.voice = s.voice && { ...s.voice, ...data }; break
     case 'settings': p.settings = data; break
     case 'device': case 'device.revoked': void api<State>('/state').then(x => set({ devices: x.devices })).catch(() => {}); break
@@ -215,10 +227,10 @@ async function flush() {
   } finally { flushing = false }
 }
 export const unqueue = (id: string) => { const outbox = state.outbox.filter(q => q.client_id !== id); write(OUTBOX, outbox); set({ outbox }) }
-export const decide = (id: string, approve: boolean) => act(api(`/approvals/${id}`, 'POST', { approve }))
+export const decide = (id: string, approve: boolean, remember = false) => act(api(`/approvals/${id}`, 'POST', { approve, remember }))
 export async function pair(code: string) {
   const ua = navigator.userAgent, ios = /iPhone|iPad/.test(ua), desktop = ua.includes('JarvisDesktop')
   await api('/pair', 'POST', { code, name: ios ? 'iPhone' : desktop ? 'Aplicación de Windows' : /Edg/.test(ua) ? 'Edge' : /Firefox/.test(ua) ? 'Firefox' : 'Navegador', kind: ios ? 'iphone' : desktop ? 'desktop' : 'web' })
   set({ link: 'loading' }); await connect()
 }
-export const BUSY: TaskStatus[] = ['pending', 'planning', 'running', 'awaiting_approval']
+export const BUSY: TaskStatus[] = ['pending', 'queued', 'planning', 'running', 'awaiting_approval']

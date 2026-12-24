@@ -14,7 +14,8 @@ Empieza siempre por `scripts\health-check.ps1`: dice qué falla y con qué se ar
 | «Ruta fuera de las carpetas autorizadas» | Añádela en Ajustes > Carpetas autorizadas |
 | No te oye | Acepta el permiso de micrófono de la ventana y revisa Configuración de Windows > Privacidad > Micrófono |
 | Se interrumpe solo | El altavoz entra por el micrófono: usa auriculares o baja el volumen |
-| «Hey Jarvis» no salta | Dilo a la inglesa: «jei yárvis» con una pausa después. Si hace falta, sube la sensibilidad en Ajustes > Voz |
+| «Jarvis» no salta | Mira que el micrófono no esté tachado. Elige el micrófono y sube la sensibilidad en Ajustes > Voz |
+| Git falla con «fork bomb» | `scripts\install-git.ps1` pone uno propio en `.tools`, sin tocar el de Windows |
 | Responde lento | Cierra programas si la RAM supera el 90 %. Elige Sonnet en Ajustes > Voz |
 | El iPhone no conecta | Comprueba que Tailscale está activo en los dos, que el PC no está suspendido y repite `remote-access.ps1` |
 | El iPhone no deja usar el micrófono | Entra por `https://`, y revisa Ajustes de iOS > Apps > Safari > Micrófono |

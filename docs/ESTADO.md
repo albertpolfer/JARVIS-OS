@@ -1,41 +1,42 @@
 # Estado
 
-A 16/12/2026. Probado en un portátil con Windows 11 y 16 GB de RAM, no en el PC de casa.
+Versión 2.0, a 24/12/2026. Instalada en el PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 Ti.
 
-## Funciona y está probado
+## Probado en ese PC
 
-- Instalación desde cero en una carpeta limpia, actualización, arranque, parada, copia, recuperación y comprobación de salud.
-- Conversación con Claude usando el plan Pro, y respuestas locales sin Claude.
-- Encargos con estados, registro, cancelación, tiempo máximo y recuperación tras un reinicio.
-- Permisos, auditoría, carpetas autorizadas y bloqueo de archivos con claves.
-- Los trabajos de código no pueden salir de su carpeta.
-- Memoria, tareas, proyectos, recordatorios, avisos dentro de la app y sincronización entre dispositivos.
-- Las siete pantallas en ordenador y en tamaño de iPhone, con Edge.
-- Modo sin conexión: se ve lo último y los mensajes se envían solos al volver.
-- Conversación de voz continua: transcripción en directo, respuesta en unos 2 segundos, interrupciones, permisos de palabra, búsqueda en internet, consultas al PC y encargos en segundo plano. Probada con voz sintética, Claude real y dentro de la app de Windows.
-- App de Windows: arranca el servicio, se vincula sola y se queda en la bandeja.
+- **Instalación** sobre la 1.x, con copia previa, y todas las pruebas automáticas.
+- **Conversación con Claude real:** la hora, al instante; con Claude, la primera palabra entre 0,6 y 3 s (5,6 s la primera vez).
+- **Voz con audio sintético:** empieza a contestar 1,5 s después de que acabes de hablar. «Silencio» lo calla en menos de 1 s y «deja de escuchar» deja el oído apagado.
+- **Tres trabajos a la vez** hasta el final, con aviso conjunto, mientras seguía contestando. Pausar, seguir y cancelar.
+- **Memoria:** recuerda un dato después de parar y arrancar.
+- **Ventana:** sin marco, transparente, siempre encima o no, mover, cambiar de tamaño (por la API de Windows, no con el ratón), recordar su sitio, esfera y centro de control. En la esquina vacía que se comprobó, el clic pasa a lo de detrás.
+- **Consumo en reposo:** servicio, de 730 a 1020 MB y 1-2 % de un núcleo; ventana, unos 120 MB y 11 % de un núcleo.
 
-## Funciona, pero falta probarlo del todo
+## Probado solo con pruebas automáticas o simulado
 
-- **Voz con un micrófono real:** falta probar tu voz, el ruido de la sala y el eco de los altavoces, también con «Hey Jarvis».
-- **iPhone:** probado con Edge imitando un iPhone. Falta un iPhone real con Safari.
-- **Avisos con la app cerrada:** programados, sin probar el envío a un dispositivo real.
-- **Docker:** probado sin Docker en marcha. Falta con contenedores.
-- **Límite de uso de Claude:** probado con un límite simulado.
-- **PC de casa:** sin instalar todavía. La voz usa el procesador, no la GTX 1660 Ti.
+- La espera de «Jarvis» con un micrófono simulado, y que el audio se cierra de verdad.
+- El filtro que impide subir claves o publicar en un repositorio público.
+- El paso automático a un modelo local.
+- Volver a vincular la ventana si pierde su sesión.
 
-## Espera algo tuyo
+## Sin probar
 
-- **Acceso desde el iPhone:** tu cuenta de Tailscale. El script está escrito, pero no se ha podido ejecutar hasta el final.
-- **Azure y Microsoft 365:** un tenant y una cuenta de solo lectura. Nunca se ha consultado un tenant real.
+- Tu voz por el micrófono real, el ruido de la sala y el eco de los altavoces.
+- Arrastrar y estirar con el ratón, y los atajos Ctrl+Alt+J y Ctrl+Alt+K.
+- La primera subida real de recuerdos a MegaMind. El acceso a GitHub sí funciona.
+- Órdenes largas que manejen programas ajenos, correo o agenda con esta versión.
+- iPhone real y Tailscale.
 
-## No está hecho
+## Límites
 
-- Correo y calendario dentro de JARVIS.
-- «Hey Jarvis» y trabajo en segundo plano en el iPhone: iOS no lo permite en una app web.
-- Cifrado de la base de datos.
-- Instalador firmado. Windows puede avisar al abrir la app por primera vez.
-- Varios PC a la vez: hay un solo PC principal.
+- **Modelo local:** la conexión con LM Studio y Ollama está hecha, pero en ese PC no hay ningún modelo descargado. Sin uno, si Claude no está disponible solo quedan las respuestas locales.
+- **Deshacer** cubre archivos. No deshace correos enviados, instalaciones ni ajustes de Windows.
+- **Gasto:** cada trabajo en paralelo y cada resumen de conversación usan tu plan de Claude.
+- **iPhone:** funciona como web por Tailscale. iOS no permite llamarlo por su nombre ni trabajar en segundo plano.
+- La voz usa el procesador, no la gráfica.
+- La base de datos no va cifrada y la aplicación no está firmada.
+
+# Antes de la 2.0
 
 ## Versión 3 (17/12/2026)
 - **Cerebro único** (`mind.py`): una sesión de Claude por conversación, igual para voz y texto, con acceso a Gmail, Microsoft 365 (lectura), Drive, chats de Claude Code, tus notas y la web.

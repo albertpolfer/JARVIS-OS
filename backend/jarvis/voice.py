@@ -1,7 +1,9 @@
-"""Voz en local: oído (FastConformer en español), detector de voz (Silero), habla (Supertonic) y «Hey Jarvis».
+"""Voz en local: oído (FastConformer en español), detector de voz (Silero), habla (Supertonic) y la espera a «Jarvis».
 
-El audio se procesa en memoria y no se guarda. La escucha de «Hey Jarvis» empieza siempre apagada
-y solo la activa Albert. La conversación en sí vive en live.py.
+Tres estados, y siempre se sabe en cuál está:
+- off: micrófono cerrado de verdad. No hay ningún programa de JARVIS leyéndolo.
+- standby: espera a oír su nombre. Cada frase se entiende aquí, en memoria, y si no lo llama se olvida: ni se guarda ni sale del PC.
+- active: hay una conversación abierta (live.py).
 """
 import collections
 import importlib.util
@@ -27,8 +29,8 @@ _locks = collections.defaultdict(threading.Lock)
 _wake: threading.Thread | None = None
 _stop = threading.Event()
 busy = False        # hay una conversación abierta: «Hey Jarvis» descansa
-called = 0.0        # cuándo se oyó «Hey Jarvis» por última vez
-state = "off"       # off | waiting
+state = "off"       # off | standby (con una conversación abierta, status() dice active)
+call: dict = {}     # la última llamada, para una ventana que se acaba de abrir
 error = ""
 
 
@@ -49,7 +51,7 @@ def status():
     stt = _has("sherpa_onnx") and (ASR / "encoder.int8.onnx").exists() and base and _oww("silero_vad.onnx").exists()
     tts = _has("sherpa_onnx") and (SUPER / "vocoder.int8.onnx").exists()
     return {"stt": stt, "tts": tts, "wake": stt and _has("sounddevice") and _oww("hey_jarvis_v0.1.onnx").exists(),
-            "state": state, "error": error, "voices": [{"id": k, "name": v} for k, v in VOICES.items()] if tts else [], "called": time.time() - called < 25}
+            "state": "active" if busy else state, "error": error, "voices": [{"id": k, "name": v} for k, v in VOICES.items()] if tts else [], "call": call if time.time() - call.get("at", 0) < 20 else None}
 
 
 def devices():
@@ -118,20 +120,23 @@ HANGING = re.compile(r"\b(y|e|o|u|que|de|del|a|al|el|la|los|las|un|una|en|con|po
 
 
 LOOK = {4, 6, 9, 13, 18, 25}      # trozos con voz a los que se mira qué está diciendo, para saber si interrumpe
+PEEK = 40                          # en espera, a los 3,2 s se mira si la frase empezaba por su nombre
 LONG = 20 * RATE                   # una parrafada se entiende por partes
 
 
 class Ear:
     """Recibe trozos de 80 ms y devuelve lo que va entendiendo: ('speech'|'partial'|'final', texto)."""
 
-    def __init__(self):
+    def __init__(self, waiting=False):
+        """`waiting`: en espera solo interesa si lo llaman. No se mira a media frase, y una parrafada que no empieza por su nombre se descarta."""
         from openwakeword.vad import VAD
         _asr()
-        self.vad, self.pre = VAD(), collections.deque(maxlen=6)
+        self.vad, self.pre, self.waiting = VAD(), collections.deque(maxlen=6), waiting
         self.reset()
 
     def reset(self):
         self.buf, self.on, self.loud, self.quiet, self.talked, self.text, self.prefix = [], False, 0, 0, 0, "", ""
+        self.skip = False
 
     def _read(self):
         import numpy as np
@@ -148,11 +153,17 @@ class Ear:
             self.on, self.quiet, self.buf = True, 0, [*self.pre]
             self.pre.clear()
             out.append(("speech", ""))
-        else:
+        elif not self.skip:
             self.buf.append(x)
         self.quiet = 0 if voiced else self.quiet + 1
         self.talked += voiced
-        if voiced and self.talked in LOOK and (t := self._read()) != self.text:
+        if self.waiting and not self.skip and len(self.buf) == PEEK and not called(self._read())[0]:
+            self.skip, self.buf = True, []
+        if self.skip:
+            if self.quiet >= 6:
+                self.reset()
+            return out
+        if not self.waiting and voiced and self.talked in LOOK and (t := self._read()) != self.text:
             self.text = t
             out.append(("partial", t))
         # 0,3 s de silencio cierran la frase; se entiende un poco antes, para contestar sin espera.
@@ -240,7 +251,22 @@ def speak(text, steps=4) -> bytes:
     return _local(text, name, speed, steps)
 
 
-CANNED = ("Dime, Albert.", "Te escucho.", "Aquí estoy.", "Voy a verlo.", "Un momento, lo miro.", "A ver…", "Hasta luego, Albert.")
+# Para contestar al instante a su nombre. Se sintetizan al arrancar y no se repite la última.
+HELLO = ("¿Sí?", "Dime.", "Aquí estoy.", "Usted dirá.", "Soy todo oídos.", "¿Qué se te ha ocurrido?", "A tu disposición.", "Presente.")
+READY = ("Te escucho. Habla con calma.", "Venga, charlemos.", "Conversación abierta. Cuando quieras.", "Aquí me tienes, sin prisa.")
+THINK = ("A ver…", "Déjame ver…", "Un segundo…", "Mmm…", "Voy…")
+OFF = ("Dejo de escuchar. Para volver, tendrás que pulsar el micrófono.", "Micrófono apagado. Si me echas de menos, el botón sigue ahí.")
+CANNED = (*HELLO, *READY, *THINK, *OFF)
+_last: dict = {}
+
+
+def pick(pool):
+    """Una del grupo, distinta de la anterior."""
+    import random
+    _last[pool] = random.choice([x for x in pool if x != _last.get(pool)])
+    return _last[pool]
+
+
 _canned: dict = {}
 
 
@@ -253,40 +279,126 @@ def canned(text):
     return _canned[k]
 
 
-# --- «Hey Jarvis» ---------------------------------------------------------------------
+# --- Su nombre y lo que se le ordena al micrófono -----------------------------------------
+
+# El reconocedor escribe «Jarvis» de muchas maneras: yarvis, y arvis, yar vis, jarris, darvis, karvis, ya vis…
+_NAME = r"(?:(?:(?:y|j|h|g|d|k|c|q|ll|ch|sh|dj|i) ?)?[ae]r+ ?(?:[vbw]it?|ri|vy)[szc]h?|(?:y|ll|j)a ?[vb]is)"
+_AT = re.compile(rf"^(?:(?:oye|hoy(?: es| a)?|hey|ey|eh|ok|okay|y|a|ah|ay|hola|vale|venga|a ver|bueno|perdona|para|espera|no|buenos dias|buenas tardes|buenas noches|buenas)[ ,.!¿?¡]+)?{_NAME}\b[ ,.:;!¿?¡]*")
+_END = re.compile(rf"[ ,.¿?¡!]+{_NAME}[ .!?]*$")
+SILENCE = re.compile(r"^(?:(?:vale|ok|no|oye|jarvis|por favor|ya)[ ,.]+)*(?:silencio|calla(?:te)?|chis+t?|sh+|basta|ya (?:vale|esta)|no hables(?: mas)?|deja de hablar|suficiente)(?:[ ,.]+(?:ya|jarvis|por favor|un (?:rato|momento)))*$")
+DEAF = re.compile(r"^(?:(?:vale|ok|oye|jarvis|por favor|y|ya)[ ,.]+)*(?:deja(?:me)? (?:ya )?de (?:escuchar(?:me|nos)?|oir(?:me|nos)?)|no (?:me |nos )?escuches(?: mas)?|(?:apaga|desactiva|cierra|desconecta|corta|quita)(?:te)? (?:el |la )?(?:micro(?:fono)?|escucha|oido)|deja la escucha)(?:[ ,.]+(?:ya|jarvis|por favor))*$")
+TALK = re.compile(r"^(?:(?:vale|ok|oye|jarvis|por favor|y)[ ,.]+)*(?:escucha(?:me)?(?: (?:bien|un (?:rato|momento)))?|(?:activa |abre |pon )?(?:el )?modo (?:de )?conversacion(?: por voz)?|(?:vamos a hablar|hablemos|charlemos|quiero hablar(?: contigo)?|tenemos que hablar)(?: un rato)?)(?:[ ,.]+(?:jarvis|por favor))*$")
+
+
+def called(text):
+    """(¿lo llaman?, lo que dice aparte del nombre). Vale al principio o al final; «le dije a Jarvis que…» no lo es."""
+    from .router import norm
+    n = norm(text)
+    lead = len(n) - len(n.lstrip(" ¿?¡!.,"))
+    if m := _AT.match(n[lead:]):
+        head = re.match(r"(para|espera|no|hola|buenos dias|buenas tardes|buenas noches|buenas)\b", n[lead:])     # «Para, Jarvis»: el verbo cuenta
+        rest = text[lead + m.end():].strip(" ,.")
+        return True, (rest or (text[lead:lead + head.end()] if head else "")).strip()
+    if m := _END.search(n):
+        return True, text[:m.start()].strip(" ,¿¡")
+    return False, text
+
+
+def order(text):
+    """Qué se le pide al propio oído: silence, deaf, talk o None."""
+    from .router import norm
+    t = norm(text).strip(" ¿?¡!.,")
+    return "deaf" if DEAF.match(t) else "talk" if TALK.match(t) else "silence" if SILENCE.match(t) else None
+
+
+# --- En espera -----------------------------------------------------------------------------
 
 def _set(s, err=""):
     global state, error
     state, error = s, err
-    events.emit("voice", {"state": s, "error": err}, persist=False)
+    tell()
 
 
-def start_wake():
+def tell():
+    events.emit("voice", {"state": "active" if busy else state, "error": error}, persist=False)
+
+
+def occupied(on):
+    """Empieza o acaba una conversación: mientras dura, la espera descansa."""
+    global busy
+    busy = on
+    tell()
+
+
+def _want(on):
+    """Se recuerda entre reinicios: si Albert lo apaga, apagado se queda."""
+    cfg = db.get_setting("voice")
+    if cfg["standby"] != on:
+        db.set_setting("voice", {**cfg, "standby": on})
+
+
+def boot():
+    """Al arrancar, vuelve a la espera si así lo dejó."""
+    if db.get_setting("voice")["standby"] and status()["wake"]:
+        start_wake(keep=False)
+
+
+def start_wake(keep=True):
     global _wake
-    if _wake and _wake.is_alive():
+    if keep:
+        _want(True)
+    if _wake and _wake.is_alive() and not _stop.is_set():
         return
     if not status()["wake"]:
         raise VoiceError("Falta instalar la voz. Ejecuta scripts\\install-voice.ps1.")
+    if _wake and _wake is not threading.current_thread():
+        _wake.join(3)
     _stop.clear()
     _wake = threading.Thread(target=_listen, daemon=True, name="wake")
     _wake.start()
 
 
-def stop_wake():
+def stop_wake(keep=True):
+    """Cierra el micrófono de verdad y no vuelve hasta que esté cerrado. `keep`: que siga apagado la próxima vez."""
+    if keep:
+        _want(False)
     _stop.set()
     if _wake and _wake is not threading.current_thread():
         _wake.join(3)
     _set("off")
 
 
-def _call():
+def _call(mode, text=""):
     """Avisa a la ventana del PC para que abra la conversación; si está en la bandeja, la trae al frente."""
-    global called
-    called = time.time()
-    events.emit("voice.wake", {}, persist=False)
+    call.update(at=time.time(), mode=mode, text=text)
+    events.emit("voice.wake", {"mode": mode, "text": text}, persist=False)
+    _window()
+
+
+def _window():
     exe = config.ROOT / "app" / "JARVIS.exe"
     if exe.is_file():
         subprocess.Popen([str(exe)], close_fds=True, env={**os.environ, "JARVIS_PORT": str(config.PORT)}, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+
+
+def react(text, sure=False):
+    """Una frase oída en espera. Devuelve qué ha hecho: None si no iba con él."""
+    yes, rest = called(text)
+    if not (yes or sure):
+        return None
+    from .router import norm
+    what = "silence" if norm(rest).strip(" .!¡") in ("para", "espera", "no") else order(rest)
+    if what == "deaf":
+        _want(False)
+        _stop.set()
+        events.emit("voice.off", {}, persist=False)
+    elif what == "silence":
+        events.emit("voice.hush", {}, persist=False)
+    elif what == "talk":
+        _call("talk")
+    else:
+        _call("attention", rest)
+    return what or "attention"
 
 
 def _listen():
@@ -299,25 +411,45 @@ def _listen():
             q.put_nowait(data[:, 0].copy())
         except queue.Full:
             pass
-    try:
-        wake = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
-        with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=CHUNK, device=cfg.get("input"), callback=feed):
-            _set("waiting")
-            n, threshold, cool = 0, cfg["wake_threshold"], 0.0
-            while not _stop.is_set():
-                try:
-                    x = q.get(timeout=0.5)
-                except queue.Empty:
-                    continue
-                if busy:
-                    cool = time.time() + 1.5
-                    continue
-                n += 1
-                if n % 25 == 0:         # cada dos segundos, por si Albert cambia la sensibilidad
-                    threshold = db.get_setting("voice")["wake_threshold"]
-                if max(wake.predict(x).values()) >= threshold and time.time() > cool:
-                    wake.reset()
-                    cool = time.time() + 4
-                    _call()
-    except Exception as e:  # noqa: BLE001 - micrófono ocupado o desconectado
-        _set("off", f"No puedo usar el micrófono: {e}"[:200])
+    fails = 0
+    while not _stop.is_set():
+        try:
+            wake, ear = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx"), Ear(waiting=True)
+            with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=CHUNK, device=cfg.get("input"), callback=feed):
+                _set("standby")
+                fails, cool, best, threshold, named = 0, 0.0, 0.0, cfg["wake_threshold"], 0.0
+                while not _stop.is_set():
+                    try:
+                        x = q.get(timeout=0.5)
+                    except queue.Empty:
+                        continue
+                    if busy:
+                        cool = time.time() + 1.2
+                        if ear.on:
+                            ear.reset()
+                        continue
+                    if time.time() < cool:
+                        continue
+                    best = max(best, *wake.predict(x).values())        # «Hey Jarvis» tiene su propio detector, por si el texto sale mal
+                    for kind, text in ear.feed(x):
+                        if kind == "speech":
+                            best = 0.0
+                        elif kind == "final":
+                            hit, sure = called(text), best >= threshold
+                            best = 0.0
+                            if named:       # «Jarvis…», y tras una pausa, lo que quería
+                                named, text, sure = 0.0, f"Jarvis, {text}" if text and not hit[0] else text or "Jarvis", True
+                            elif (hit[0] or sure) and not hit[1]:
+                                named = time.time()
+                                continue
+                            if react(text, sure) in ("attention", "talk"):
+                                cool = time.time() + 3
+                    if named and not ear.on and time.time() - named > 0.5:
+                        named, cool = 0.0, time.time() + 3
+                        react("Jarvis")
+        except Exception as e:  # noqa: BLE001 - micrófono ocupado, desconectado o cambiado: se vuelve a intentar
+            fails += 1
+            _set("off", f"No puedo usar el micrófono: {e}"[:200])
+            if _stop.wait(min(60, 5 * fails)):
+                break
+    _set("off", error)

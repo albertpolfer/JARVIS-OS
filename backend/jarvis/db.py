@@ -1,10 +1,11 @@
 """SQLite con SQLAlchemy. Es la fuente de verdad; FTS5 da la búsqueda de memoria."""
 import copy
+import json
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Text, create_engine, event, text
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, LargeBinary, String, Text, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from . import config
@@ -52,6 +53,8 @@ class Conversation(Base):
     __tablename__ = "conversations"
     id: Mapped[str] = pk()
     title: Mapped[str] = mapped_column(String, default="Conversación nueva")
+    summary: Mapped[str] = mapped_column(Text, default="")              # de qué se habló, para seguir otro día
+    digested: Mapped[int] = mapped_column(Integer, default=0)           # mensajes ya resumidos
     created: Mapped[str] = ts()
     updated: Mapped[str] = ts()
 
@@ -100,6 +103,14 @@ class Job(Base):
     before: Mapped[str | None] = mapped_column(String, nullable=True)
     after: Mapped[str | None] = mapped_column(String, nullable=True)
     undone: Mapped[bool] = mapped_column(Boolean, default=False)
+    role: Mapped[str] = mapped_column(String, default="developer")      # especialista que lo hace (crew.ROLES)
+    priority: Mapped[int] = mapped_column(Integer, default=2)           # 3 urgente, 2 normal, 1 cuando se pueda
+    plan: Mapped[str | None] = mapped_column(String, nullable=True)     # encargos que se pidieron juntos
+    needs: Mapped[list] = mapped_column(JSON, default=list)             # encargos que tienen que terminar antes
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    step: Mapped[str] = mapped_column(String, default="")
+    parent: Mapped[str | None] = mapped_column(String, nullable=True)   # conversación a la que se cuenta el resultado
+    tries: Mapped[int] = mapped_column(Integer, default=0)              # veces que un reinicio lo ha cortado
 
 
 class TaskLog(Base):
@@ -120,6 +131,7 @@ class Approval(Base):
     args_hash: Mapped[str] = mapped_column(String)
     reason: Mapped[str] = mapped_column(Text)
     level: Mapped[str] = mapped_column(String)
+    key: Mapped[str | None] = mapped_column(String, nullable=True)      # si la tiene, se puede contestar «no preguntes más»
     status: Mapped[str] = mapped_column(String, default="pending")      # pending approved rejected expired used
     created: Mapped[str] = ts()
     decided: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -140,6 +152,24 @@ class Memory(Base):
     expires: Mapped[str | None] = mapped_column(String, nullable=True)
     created: Mapped[str] = ts()
     updated: Mapped[str] = ts()
+
+
+class MemoryVersion(Base):
+    """Cómo era un recuerdo antes de cada cambio. Permite volver atrás y recuperar lo borrado."""
+    __tablename__ = "memory_versions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    memory_id: Mapped[str] = mapped_column(String, index=True)
+    at: Mapped[str] = ts()
+    action: Mapped[str] = mapped_column(String)                         # update | delete
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class MemoryVector(Base):
+    """El significado de cada recuerdo en números, para encontrarlo aunque se pregunte con otras palabras."""
+    __tablename__ = "memory_vectors"
+    memory_id: Mapped[str] = mapped_column(String, primary_key=True)
+    stamp: Mapped[str] = mapped_column(String)                          # modelo y versión del recuerdo
+    vec: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class Project(Base):
@@ -238,6 +268,19 @@ FTS = [
 ]
 
 
+def _grow(c):
+    """Una base de datos de una versión anterior gana las columnas nuevas sin tocar lo que ya tiene."""
+    for t in Base.metadata.sorted_tables:
+        have = {r[1] for r in c.execute(text(f"PRAGMA table_info({t.name})"))}
+        for col in t.columns:
+            if col.name in have:
+                continue
+            d = col.default.arg if col.default is not None else None
+            d = [] if callable(d) and isinstance(col.type, JSON) else "" if callable(d) else d
+            value = "NULL" if d is None else str(int(d)) if isinstance(d, (bool, int)) else "'" + (json.dumps(d) if isinstance(d, (list, dict)) else str(d)).replace("'", "''") + "'"
+            c.execute(text(f"ALTER TABLE {t.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)} DEFAULT {value}"))
+
+
 def init(path=None):
     global engine, _Session
     config.ensure_dirs()
@@ -250,9 +293,10 @@ def init(path=None):
 
     Base.metadata.create_all(engine)
     with engine.begin() as c:
+        _grow(c)
         for s in FTS:
             c.execute(text(s))
-        c.execute(text("PRAGMA user_version=1"))
+        c.execute(text("PRAGMA user_version=2"))
     _Session = sessionmaker(engine, expire_on_commit=False)
 
 

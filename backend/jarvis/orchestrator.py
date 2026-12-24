@@ -1,24 +1,26 @@
 """Motor central: recibe, entiende, reúne contexto, elige agente, pide permiso, ejecuta, registra y responde."""
 import asyncio
+import contextlib
 import time
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
 from . import db, events, memory, notify, router
-from .providers import ProviderError, claude
+from .providers import SWITCH, ProviderError, pick
 from .tools import REGISTRY, NeedsApproval, ToolError, execute
 
-provider = claude           # único punto que habría que cambiar para otro modelo
 APPROVAL_SECONDS = 1800
-ACTIVE = ("pending", "planning", "running", "awaiting_approval")
+ACTIVE = ("pending", "queued", "planning", "running", "awaiting_approval")
 _running: dict[str, asyncio.Task] = {}
 _waiting: dict[str, asyncio.Event] = {}
 _slots: asyncio.Semaphore | None = None
+_closing = False
+
 
 def bind():
-    global _slots
-    _slots = asyncio.Semaphore(6)
+    global _slots, _closing
+    _slots, _closing = asyncio.Semaphore(8), False
 
 
 def _set(task_id, **f):
@@ -88,15 +90,20 @@ def start(task_id):
 async def _run(task_id):
     with db.session() as s:
         t = s.get(db.Task, task_id)
-    reply, t0 = None, time.time()
+    reply, t0, job = None, time.time(), kind(task_id)
     try:
-        async with _slots:
+        async with contextlib.nullcontext() if job else _slots:     # los trabajos tienen su propia cola (crew.py)
             t = _set(task_id, status="planning", started=db.now())
             async with asyncio.timeout(t.timeout) as scope:
                 reply = await _work(t, scope)
         _finish(t, "completed", reply["text"], reply.get("visual"), reply.get("private", False))
     except asyncio.CancelledError:
         _expire(task_id)
+        if job == "work" and _closing:      # JARVIS se apaga: al volver, crew lo retoma
+            return
+        if crew.halted(task_id):
+            _set(task_id, status="paused")
+            return log(task_id, "En pausa. Lo hecho hasta aquí se queda.")
         _finish(t, "cancelled", "Encargo cancelado.")
     except TimeoutError:
         _expire(task_id)
@@ -110,6 +117,8 @@ async def _run(task_id):
             t = s.get(db.Task, task_id)
         if t and t.status in ("completed", "failed"):
             notify.send("Encargo terminado" if t.status == "completed" else "Un encargo ha fallado", t.title, "info" if t.status == "completed" else "warning")
+    if job:
+        crew.after(task_id)         # al final: el aviso de «todo listo» va detrás del de este encargo
 
 
 def _finish(t, status, text, visual=None, private=False, error=None):
@@ -120,6 +129,12 @@ def _finish(t, status, text, visual=None, private=False, error=None):
             s.query(db.Message).filter(db.Message.task_id == t.id).update({"private": True})
     if t.conversation_id:
         add_message(t.conversation_id, "assistant", text, visual, private, t.id)
+
+
+def kind(task_id):
+    """Qué clase de trabajo en segundo plano es, o None si es conversación."""
+    with db.session() as s:
+        return j.kind if (j := s.get(db.Job, task_id)) else None
 
 
 def exists(task_id):
@@ -147,16 +162,20 @@ async def _work(t, scope):
         _set(t.id, agent=hit["agent"], execution=tool.execution)
         log(t.id, f"Entendido en local. Uso {hit['tool']}.", hit["agent"])
         return await _call(t, scope, hit["agent"], hit["tool"], hit["args"]) or {"text": "De acuerdo, no lo hago."}
-    st = await provider.status()
+    maker, st = await pick()
     if not st["ready"]:
         return _offline(t, t.prompt, st["text"])
     try:
-        return await _reason(t, scope, t.prompt)
+        return await _reason(t, scope, t.prompt, maker)
     except ProviderError as e:
-        log(t.id, f"Claude no disponible: {e}")
-        if e.kind in ("limited", "login", "missing", "off"):
+        log(t.id, f"{maker.name} no disponible: {e}")
+        if e.kind not in SWITCH:
+            raise
+        other, st = await pick()
+        if other is maker or not st["ready"]:
             return _offline(t, t.prompt, str(e))
-        raise
+        log(t.id, f"Sigo con {other.name}.")
+        return await _reason(t, scope, t.prompt, other)
 
 
 def _offline(t, prompt, why):
@@ -182,23 +201,28 @@ class _Text:
     async def answered(self): ...
 
 
-async def _reason(t, scope, prompt):
+async def _reason(t, scope, prompt, maker):
     from . import mind
-    _set(t.id, status="running", execution="cloud")
+    _set(t.id, status="running", execution=maker.execution)
     hear, parts, at = _Text(t), [""], 0.0
 
     def draft(doing=None):
         events.emit("draft", {"task_id": t.id, "conversation_id": t.conversation_id, "text": "\n\n".join(x.strip() for x in parts if x.strip()), "doing": doing}, persist=False)
-    async for kind, v in mind.get(t.conversation_id).think(t.id, prompt, hear, scope=scope):
-        if kind == "text":
-            parts[-1] += v
-            if time.time() - at > 0.08:
-                at = time.time()
-                draft()
-        elif name := mind.label(v):
-            log(t.id, name)
-            parts.append("")
-            draft(name)
+    async with mind.on(t.conversation_id) as head:
+        async for kind, v in head.think(t.id, prompt, hear, scope=scope):
+            if kind == "text":
+                parts[-1] += v
+                if time.time() - at > 0.08:
+                    at = time.time()
+                    draft()
+            elif kind == "gesture":
+                events.emit("gesture", {"name": v, "conversation_id": t.conversation_id}, persist=False)
+            elif name := mind.label(v):
+                log(t.id, name)
+                parts.append("")
+                draft(name)
+        if (main := mind.minds.get(t.conversation_id)) and main is not head:      # ha contestado en paralelo: la principal tiene que saberlo
+            main.notes.append(f"Mientras trabajabas, Albert: {prompt[:300]} / JARVIS: {' '.join(parts).strip()[:600]}")
     return {"text": "\n\n".join(x.strip() for x in parts if x.strip()) or "Hecho.", "visual": hear.data}
 
 
@@ -214,9 +238,9 @@ async def _call(t, scope, agent, name, args):
     return await execute(name, args, agent=agent, task_id=t.id, approval_id=ap)
 
 
-async def ask_permission(t, scope, agent, n, opened=None):
+async def ask_permission(t, scope, agent, n, opened=None, key=None):
     with db.session() as s:
-        a = db.Approval(task_id=t.id, tool=n.tool.name, args=n.data.model_dump(mode="json"), args_hash=n.fingerprint, reason=n.reason, level=n.tool.level)
+        a = db.Approval(task_id=t.id, tool=n.tool.name, args=n.data.model_dump(mode="json"), args_hash=n.fingerprint, reason=n.reason, level=n.tool.level, key=key)
         s.add(a)
         s.flush()
     ev = _waiting[a.id] = asyncio.Event()
@@ -263,7 +287,7 @@ def waiting():
         return [a.dict() for a in s.scalars(select(db.Approval).where(db.Approval.status == "pending"))]
 
 
-def decide(approval_id, approve, who):
+def decide(approval_id, approve, who, remember=False):
     cut = (datetime.now(timezone.utc) - timedelta(seconds=APPROVAL_SECONDS)).isoformat(timespec="milliseconds")
     with db.session() as s:
         n = s.query(db.Approval).filter(db.Approval.id == approval_id, db.Approval.status == "pending", db.Approval.created > cut).update(
@@ -274,6 +298,9 @@ def decide(approval_id, approve, who):
     if not n:
         return None
     events.emit("approval", a.dict())
+    if approve and remember and a.key:
+        from . import door
+        door.trust(a.key, forever=True)
     if approval_id in _waiting:
         _waiting[approval_id].set()
     return a.dict()
@@ -317,16 +344,26 @@ def recover():
         rows = [(t.id, t.status) for t in s.scalars(select(db.Task).where(db.Task.status.in_(ACTIVE)))]
     for id_, st in rows:
         _expire(id_)
+        with db.session() as s:
+            t = s.get(db.Task, id_)
+        if crew.recover(t):
+            continue
         if st == "pending":
             start(id_)
         else:
             with db.session() as s:
                 t = s.get(db.Task, id_)
             _finish(t, "failed", "JARVIS se reinició a mitad de este encargo. No lo repito solo por si ya había cambiado algo.", error="Reinicio")
+    crew.pump()
 
 
 async def shutdown():
+    global _closing
+    _closing = True
     jobs = list(_running.values())
     for j in jobs:
         j.cancel()
     await asyncio.gather(*jobs, return_exceptions=True)
+
+
+from . import crew  # noqa: E402 - crew necesita este módulo ya cargado

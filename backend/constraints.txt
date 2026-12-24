@@ -79,3 +79,5 @@ edge-tts==7.4.2
 tabulate==0.10.0
 playwright==1.66.1
 greenlet==3.5.6
+nvidia-ml-py==13.620.70
+tokenizers==1.0.0

@@ -7,14 +7,16 @@ os.environ["JARVIS_DATA"] = tempfile.mkdtemp(prefix="jarvis-test-")
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from jarvis import auth, db, door, recall, work  # noqa: E402
+from jarvis import auth, db, door, recall, voice, work  # noqa: E402
 from jarvis.main import app  # noqa: E402
 from jarvis.providers import ProviderError, claude  # noqa: E402
 
 db.init()
 db.set_setting("vault", "")
+db.set_setting("autonomy", "prudente")       # las pruebas de permisos nacieron con este nivel; el alto se prueba aparte (test_v2.py)
 recall.CHATS = __import__("pathlib").Path(os.environ["JARVIS_DATA"]) / "chats"      # las pruebas no leen los chats ni los proyectos de Albert
 work.DESK = recall.CHATS
+voice._window = lambda: None        # las pruebas no abren la ventana de verdad
 
 
 class Fake:

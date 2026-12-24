@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import type { TaskStatus, Visual } from './store'
 
-export const STATUS: Record<TaskStatus, string> = { pending: 'En cola', planning: 'Pensando', awaiting_approval: 'Espera tu permiso', running: 'En marcha', completed: 'Hecho', failed: 'Ha fallado', cancelled: 'Cancelado' }
+export const STATUS: Record<TaskStatus, string> = { pending: 'Empezando', queued: 'En cola', paused: 'En pausa', planning: 'Pensando', awaiting_approval: 'Espera tu permiso', running: 'En marcha', completed: 'Hecho', failed: 'Ha fallado', cancelled: 'Cancelado' }
 export const WHERE = { local: 'En tu PC', cloud: 'Con Claude' }
 
 export function ago(iso: string | null | undefined) {

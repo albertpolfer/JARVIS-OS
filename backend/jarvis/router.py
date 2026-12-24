@@ -124,11 +124,18 @@ def match(text, now=None):
         h = (now or datetime.now()).hour
         return {"reply": ("Buenas noches" if h < 6 or h >= 21 else "Buenos días" if h < 14 else "Buenas tardes") + ", Albert. ¿Qué necesitas?"}
 
+    if re.fullmatch(r"(?:me dices |dime |sabes )?(?:que|la) hora (?:es|tienes)?(?: ahora)?|que hora", t):
+        n = now or datetime.now()
+        return {"reply": f"{'Es la' if n.hour % 12 == 1 else 'Son las'} {n.hour % 12 or 12} {'en punto' if not n.minute else f'y {n.minute}'} de la {'madrugada' if n.hour < 6 else 'mañana' if n.hour < 12 else 'tarde' if n.hour < 21 else 'noche'}."}
+    if re.fullmatch(r"(?:que dia es(?: hoy)?|a que (?:dia )?estamos(?: hoy)?|que fecha es(?: hoy)?)", t):
+        n = now or datetime.now()
+        return {"reply": f"Hoy es {['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][n.weekday()]}, {n.day} de {MONTHS[n.month - 1]}."}
+
     if m := re.match(r"(?:recuerdame|avisame|ponme un recordatorio|pon un recordatorio|recordatorio)\b[,:]?\s*(?:de |para )?", t):
         rest, when = parse_when(body[_offset(body, t) + m.end():], now)
         if not when:
             return {"reply": "¿Cuándo te lo recuerdo? Dime, por ejemplo, «mañana a las 9»."}
-        return use("personal", "reminder.create", title=(rest or "Recordatorio")[:200], **when)
+        return use("automation", "reminder.create", title=(rest or "Recordatorio")[:200], **when)
 
     if m := re.match(r"(?:recuerda que|guarda en (?:la |tu )?memoria(?: que)?|memoriza(?: que)?|ten en cuenta que)[,:]?\s+", t):
         b = body[_offset(body, t) + m.end():].strip()
@@ -136,11 +143,11 @@ def match(text, now=None):
     if m := re.match(r"(?:apunta|anota|anade|agrega|crea)(?:me)?\s+(?:una |la |como )?(?:nueva )?(?:tarea|pendiente)\b[,:]?\s*(?:de |para )?", t):
         rest, when = parse_when(body[_offset(body, t) + m.end():], now)
         if rest:
-            return use("personal", "todo.create", title=rest[:200], **({"due": when["run_at"][:10]} if when and "run_at" in when else {}))
+            return use("automation", "todo.create", title=rest[:200], **({"due": when["run_at"][:10]} if when and "run_at" in when else {}))
     if re.fullmatch(r"(?:que tengo pendiente|(?:dime |muestrame |ver )?mis (?:tareas|pendientes)|lista de tareas|que tareas tengo)(?: hoy)?", t):
-        return use("personal", "todo.list")
+        return use("automation", "todo.list")
     if re.fullmatch(r"(?:como van |muestrame |ver |lista )?(?:de )?(?:mis|los) proyectos", t):
-        return use("project", "project.list")
+        return use("developer", "project.list")
 
     spoken = t
     for word, sign in (("multiplicado por", "*"), ("dividido (?:entre|por)", "/"), ("por ciento de", "% *"), ("por", "*"), ("entre", "/"), ("mas", "+"), ("menos", "-")):
@@ -149,21 +156,21 @@ def match(text, now=None):
         e = m[1].replace("x", "*").replace("^", "**").replace(",", ".")
         e = re.sub(r"([\d.]+)\s*%", r"(\1/100)", e)
         if re.search(r"\d", e):
-            return use("analyst", "calc", expression=e.strip())
+            return use("core", "calc", expression=e.strip())
 
     if re.search(r"\b(contenedores|docker)\b", t) and re.match(r"(?:que|cuantos|lista|muestrame|estado|hay|ver|como)\b", t) and len(t) < 60:
-        return use("systems", "docker.list")
+        return use("system", "docker.list")
     if len(t) < 70 and re.search(r"\b(que|cuales|programas?|procesos?)\b.*\b(consum\w+|gast\w+|usan?|usando|ocupan?)\b.*\b(memoria|ram|cpu|procesador|recursos)\b", t) or re.fullmatch(r"(?:ver |muestrame )?(?:los )?procesos", t):
-        return use("systems", "system.processes", sort="cpu" if "cpu" in t or "procesador" in t else "memory")
+        return use("system", "system.processes", sort="cpu" if "cpu" in t or "procesador" in t else "memory")
     if re.fullmatch(r"(?:ver |muestrame |lista )?(?:los )?servicios(?: de windows)?", t):
-        return use("systems", "system.services")
+        return use("system", "system.services")
     for p, q in ((r"errores (?:recientes|de windows|del sistema)", "errores_recientes"), (r"(?:estado del )?(?:antivirus|defender)", "defender"),
                  (r"(?:estado del )?(?:cortafuegos|firewall)", "firewall"), (r"(?:ultimas )?actualizaciones(?: de windows| instaladas)?", "actualizaciones"),
                  (r"(?:programas|aplicaciones) (?:de inicio|que arrancan.*)", "inicio"), (r"salud de (?:los )?discos?", "discos_salud")):
         if re.fullmatch(rf"(?:ver |muestrame |dime |hay |como esta )?(?:el |la |los |las )?{p}", t):
-            return use("systems", "powershell.query", query=q)
+            return use("system", "powershell.query", query=q)
     if len(t) < 70 and re.search(r"\b(como (?:va|esta|anda) (?:el |mi |este )?(?:pc|ordenador?|equipo|sistema)|estado del (?:pc|ordenador?|equipo|sistema)|cuanta (?:ram|memoria)|cuanto (?:disco|espacio)|espacio (?:libre|en disco)|uso de (?:cpu|ram|la cpu|la ram))\b", t):
-        return use("guardian", "system.status")
+        return use("system", "system.status")
 
     if m := re.fullmatch(r"(?:abre|abreme|lanza|inicia|ponme) (?:el |la |los |las |un |una )?([\w .&+-]{2,40}?)(?: por favor)?", t):
         from .tools import desktop
@@ -172,7 +179,7 @@ def match(text, now=None):
         except Exception:  # noqa: BLE001 - sin la lista de programas, que lo intente Claude
             name = None
         if name:
-            return use("systems", "pc.open", target=name)
+            return use("system", "pc.open", target=name)
     if m := re.fullmatch(r"(?:(sube|baja|pon|deja|ponme|con|pone)(?:me|lo)? )?(?:el |la )?(?:volumen|sonido|musica)(?: (?:al|a|en))?(?: (\d{1,3}|maximo|minimo|[a-z]+(?: y [a-z]+)?))?(?: (?:por ciento|%))?(?: un poco)?", t):
         n = {"maximo": 100, "minimo": 5, "tope": 100}.get(m[2] or "", SPOKEN.get(m[2] or "", TENS.get(m[2] or "")))
         if m[2] and " y " in m[2]:
@@ -180,15 +187,19 @@ def match(text, now=None):
             n = TENS[a] + SPOKEN[b] if a in TENS and b in SPOKEN else None
         n = int(m[2]) if m[2] and m[2].isdigit() else n
         if n is not None and n <= 100:
-            return use("systems", "pc.volume", level=n)
+            return use("system", "pc.volume", level=n)
         if not m[2] and m[1] in ("sube", "baja"):
-            return use("systems", "pc.volume", change=15 if m[1] == "sube" else -15)
+            return use("system", "pc.volume", change=15 if m[1] == "sube" else -15)
     if re.fullmatch(r"(?:silencia|silencio total|quita) (?:el )?(?:sonido|volumen|pc|ordenador)|silencia el equipo", t):
-        return use("systems", "pc.volume", mute=True)
+        return use("system", "pc.volume", mute=True)
     if re.fullmatch(r"(?:activa|devuelve|pon) el sonido(?: otra vez)?", t):
-        return use("systems", "pc.volume", mute=False)
+        return use("system", "pc.volume", mute=False)
     if m := re.fullmatch(r"(?:(pausa|para|reanuda|sigue con|continua)(?: con)? (?:la )?(?:musica|cancion|video)|(siguiente|pasa(?: de| la)?|salta)(?: la)? cancion|cancion (anterior))", t):
-        return use("systems", "pc.media", action="previous" if m[3] else "next" if m[2] else "play_pause")
+        return use("system", "pc.media", action="previous" if m[3] else "next" if m[2] else "play_pause")
+    if m := re.fullmatch(r"(?:(?:como (?:van|va|vas|llevas)|que tal van|estado de|ver|muestrame)(?: con)? (?:los |tus |las |mis )?(?:trabajos|encargos|tareas en marcha|agentes)|(?:en )?que (?:estas haciendo|andas|tienes en marcha|tienes entre manos))(?: ahora)?", t):
+        return use("core", "work.list")
+    if m := re.fullmatch(r"(para|cancela|deten|pausa|pon en pausa|reanuda|sigue con|continua con) (?:todos los |todos tus |los |tus )(?:trabajos|encargos|agentes)", t):
+        return use("core", "work.control", id="todos", action="stop" if m[1] in ("para", "cancela", "deten") else "pause" if "pausa" in m[1] else "resume")
     if re.fullmatch(r"(?:deshaz|deshace|deseas|desead|desear|revierte|deshacer)(?: eso| lo ultimo| el ultimo cambio| lo que has hecho)", t):
         return use("core", "work.undo")
     return None

@@ -1,30 +1,35 @@
 """Conversación de voz continua.
 
 El dispositivo envía el micrófono por /ws/voice. Aquí se transcribe mientras Albert habla, se responde en local
-o con una sesión de Claude que queda abierta, y se devuelve la voz frase a frase. Albert puede interrumpir siempre.
+o con una sesión del modelo que queda abierta, y se devuelve la voz frase a frase. Albert puede interrumpir siempre.
 Lo que piensa y hace está en mind.py; aquí solo está la conversación: oír, hablar, callarse y pedir un sí o un no.
+
+Dos modos: «attention» (lo han llamado por su nombre: atiende y, tras unos segundos de silencio, vuelve a la espera)
+y «talk» (conversación abierta). Cada petición es un Turn. Si llega otra cosa mientras una está a medias, la primera
+sigue por detrás y se cuenta al acabar: hablar con él nunca espera a que termine de trabajar.
 """
 import asyncio
 import json
 import os
-import random
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import db, events, improve, mind, orchestrator, proc, router, tools, voice, work
 from .door import Free
-from .providers import ProviderError, claude
+from .providers import SWITCH, ProviderError
 from .tools import REGISTRY, ToolError
 
 TRACE = os.environ.get("JARVIS_TRACE")
-IDLE = 90               # segundos de silencio antes de colgar y cerrar el micrófono
 YES = re.compile(r"^(?:(?:si|vale|claro|venga|ok|okay|de acuerdo|adelante|sigue adelante|hazlo|dale|perfecto|por supuesto|permitido|te dejo|confirmo|confirmado)\b[ ,.]*)+(?:(?:hazlo|adelante|por favor|jarvis)[ ,.]*)*$")
 NO = re.compile(r"^(no|nada|dejalo|cancela|cancelalo|mejor no|para)\b")
 ACK = re.compile(r"^(?:(?:vale|ok|okay|bien|aja|si|gracias|perfecto|genial|de acuerdo|muy bien|claro|mm+|eh)[ ,.]*)+$")
 HUSH = re.compile(r"^(?:(?:vale|ok|no|oye|jarvis)[ ,.]+)*(?:(?:para|calla|callate|silencio|esperar?|basta|un momento|ya)[ ,.]*)+(?:jarvis|por favor)?$")
+# «No, espera, mejor el martes»: corrige lo que acaba de pedir. No es otra petición.
+FIX = re.compile(r"^(?:(?:no|espera|perdona|para|ay|uy|bueno)[ ,.]+)*(?:mejor\b|en realidad\b|quiero decir\b|quise decir\b|queria decir\b|me refiero\b|me referia\b|digo\b|corrijo\b|cambia(?:lo)?\b|olvida(?:lo)?\b|deja(?:lo)?\b|eso no\b|no (?:hagas|era|es)\b|no[ ,.]+\w)")
 BYE = re.compile(r"^(?:(?:vale|gracias|muchas gracias|nada mas|no)[ ,.]*)*(?:adios|hasta luego|hasta manana|eso es todo|nada mas|cuelga|puedes descansar|ya esta)(?:[ ,.]*(?:gracias|jarvis|por ahora))*$")
 current: "Talk | None" = None
+_late: set = set()       # lo que siguió trabajando después de colgar
 
 
 def words(t):
@@ -37,44 +42,95 @@ def echo(heard, said):
     return bool(h) and sum(w in s for w in h) / len(h) > 0.6
 
 
+# «753 a. C.», «el Sr. Pérez», «1. Primero»: ese punto no acaba la frase.
+ABBR = re.compile(r"(?:(?:^|[\s.(])(?:[^\W\d_]|sra?|dra?|uds?|n[uú]m|p[aá]g|art|aprox|ej|avda|ee|uu|min|m[aá]x|tel)|^\s*\d+)\.$", re.I)
+
+
 def split(buf, first):
     """Saca de `buf` la siguiente parte que ya se puede decir. La primera sale antes, en la primera pausa."""
-    m = re.search(r"[.!?…:]+[»\")]*(?=\s)|\n+", buf)
+    m = next((m for m in re.finditer(r"[.!?…:]+[»\")]*(?=\s)|\n+", buf) if not ABBR.search(buf[:m.end()])), None)
     if first and (c := re.search(r"[,;](?=\s)", buf)) and c.end() > 24 and (not m or c.end() < m.end()):
         m = c
     return (buf[:m.end()], buf[m.end():]) if m else (None, buf)
 
 
+class Turn:
+    """Una petición de Albert y su respuesta. Hace de oído de la puerta (door.Hear) mientras el modelo trabaja."""
+
+    def __init__(self, talk, text):
+        self.talk, self.text, self.at = talk, text, time.time()
+        self.row, self.job, self.shown = None, None, None
+        self.out, self.used = [], False      # lo respondido, y si ya ha usado herramientas
+        self.back = False                    # sigue por detrás: Albert ha pedido otra cosa
+        self.quiet = False                   # sigue, pero sin decirlo: «silencio»
+        self.held = None                     # lo que quedaba por decir cuando Albert habló encima
+        self.said = ""
+
+    @property
+    def live(self):
+        return bool(self.job) and not self.job.done()
+
+    def say(self, text, gesture=None):
+        if self.back or self.quiet:
+            return
+        if self.held is not None:
+            self.held.append((text, gesture))
+        else:
+            self.talk.say(text, gesture)
+
+    async def asked(self, text, approval):
+        if self.back:
+            return await self.talk.need(approval)
+        self.quiet, self.held = False, None
+        self.talk.approval = approval
+        self.talk.say(text, "duda")
+
+    async def answered(self):
+        if (a := self.talk.approval) and self.row and a["task_id"] == self.row.id:
+            self.talk.approval = None
+        if not self.back:
+            await self.talk.set_state("thinking")
+
+    async def visual(self, data):
+        self.shown = data
+        if not self.back:
+            await self.talk.send("visual", data=data)
+
+    async def stop(self):
+        if self.live:
+            self.job.cancel()
+            await asyncio.gather(self.job, return_exceptions=True)
+
+
 class Talk:
-    def __init__(self, sock, device, conversation_id=None):
+    def __init__(self, sock, device, conversation_id=None, mode="talk", text=""):
         self.sock, self.device, self.conversation_id = sock, device, conversation_id
+        self.mode, self.first = mode, text
         self.ear = None
         self.pool = ThreadPoolExecutor(1, "ear")
         self.gen = 0                    # sube al interrumpir: lo sintetizado antes ya no se envía
         self.tts = asyncio.Queue()
         self.sent, self.started = [], 0  # frases enviadas en este turno y cuántas han empezado a sonar
         self.playing, self.count = False, 0
-        self.turn = None
-        self.turn_text, self.turn_at = "", 0.0
-        self.task = None
+        self.turn: Turn | None = None
+        self.behind: list[Turn] = []     # peticiones que siguen por detrás
         self.approval = None
-        self.notes = []                 # lo que Claude debe saber y no ha visto
-        self.shown = None
+        self.notes = []                 # lo que el modelo debe saber y no ha visto
         self.jobs = {}
         self.touched = time.time()
         self.lock = asyncio.Lock()
         self.state = ""
-        self.ducked = False
+        self.ducked = self.deaf = False
         self.times = {}
 
-    def trace(self, **ms):
+    def trace(self, turn, **ms):
         """Cuánto tarda cada parte. Si la respuesta tarda demasiado, queda apuntado para la próxima mejora."""
         self.times |= ms
         if "total" in ms:
             if TRACE:
                 print("TIEMPOS", {k: round(v, 2) for k, v in self.times.items()}, flush=True)
             if ms["total"] > 3.5:
-                improve.friction("respuesta lenta", f"{self.turn_text[:120]} ({ms['total']:.1f} s)")
+                improve.friction("respuesta lenta", f"{turn.text[:120]} ({ms['total']:.1f} s)")
 
     # --- Envío ---
 
@@ -87,18 +143,22 @@ class Talk:
             self.state = s
             await self.send("state", value=s)
 
-    def say(self, text):
+    def say(self, text, gesture=None):
         """Pone a decir un texto. Lo largo va por partes: la primera suena antes."""
         first = True
         while len(text) > 60 and (p := split(text, first))[0] and p[1].strip():
-            self.tts.put_nowait((self.gen, p[0].strip()))
-            text, first = p[1], False
+            self.tts.put_nowait((self.gen, p[0].strip(), gesture))
+            text, first, gesture = p[1], False, None
         if voice.plain(text):
-            self.tts.put_nowait((self.gen, text.strip()))
+            self.tts.put_nowait((self.gen, text.strip(), gesture))
+
+    def fresh(self):
+        """Empieza algo nuevo que decir: lo de antes ya no cuenta como oído."""
+        self.sent, self.started = [], 0
 
     async def _speaker(self):
         while True:
-            gen, text = await self.tts.get()
+            gen, text, gesture = await self.tts.get()
             try:
                 if gen == self.gen:
                     while self.ear and self.ear.on and not self.playing and self.ear.text:     # no hablar encima de Albert
@@ -108,20 +168,33 @@ class Talk:
                         await asyncio.sleep(0.05)
                     if gen != self.gen:
                         continue
-                    first, t0 = not self.sent, time.time()
-                    wav = await (asyncio.to_thread(voice.canned, text) if text in voice.CANNED else asyncio.to_thread(voice.speak, text))
+                    first, t0, turn = not self.sent, time.time(), self.turn
+                    wav = await asyncio.to_thread(voice.canned if text in voice.CANNED else voice.speak, text)
                     if gen == self.gen:
                         async with self.lock:
                             self.sent.append(text)
-                            if first and self.turn_at:
-                                self.trace(voz=time.time() - t0, total=time.time() - self.turn_at)
+                            if first and turn and turn.live:
+                                self.trace(turn, voz=time.time() - t0, total=time.time() - turn.at)
                             self.playing, self.count = True, self.count + 1
-                            await self.sock.send_json({"type": "say", "text": text, "gen": gen, "n": self.count})
+                            await self.sock.send_json({"type": "say", "text": text, "gen": gen, "n": self.count, "gesture": gesture})
                             await self.sock.send_bytes(wav)
             except voice.VoiceError as e:
                 await self.send("error", text=str(e))
             finally:
                 self.tts.task_done()
+
+    async def _said(self):
+        """Espera a que se haya oído todo."""
+        await self.tts.join()
+        for _ in range(80):
+            if not self.playing:
+                break
+            await asyncio.sleep(0.1)
+
+    async def _free(self):
+        """Espera un hueco: ni Albert está hablando ni él diciendo otra cosa."""
+        while self.state != "listening" or self.approval or not self.tts.empty() or (self.ear and self.ear.on):
+            await asyncio.sleep(0.3)
 
     # --- Vida de la conversación ---
 
@@ -130,14 +203,20 @@ class Talk:
         if current:
             await current.close("Has abierto la conversación en otro dispositivo.")
         current = self
-        voice.busy = True
+        voice.occupied(True)
         proc.full_speed(True)
-        self.say(random.choice(voice.CANNED[:3]))
+        order = voice.order(self.first) if self.first else None
+        if not self.first:
+            self.say(voice.pick(voice.READY if self.mode == "talk" else voice.HELLO))
         jobs = [asyncio.create_task(f()) for f in (self._speaker, self._idle, self._watch)]
         try:
             self.ear = await asyncio.get_running_loop().run_in_executor(self.pool, voice.Ear)
-            jobs.append(asyncio.create_task(self._warm()))
-            await self.set_state("listening")
+            await self.send("mode", value=self.mode)
+            if self.first and not order:
+                await self.heard(self.first)
+            else:
+                jobs.append(asyncio.create_task(self._warm()))
+                await self.set_state("listening")
             while True:
                 m = await self.sock.receive()
                 if m["type"] == "websocket.disconnect":
@@ -148,13 +227,20 @@ class Talk:
                     await self._control(json.loads(m["text"]))
         finally:
             if current is self:
-                current, voice.busy = None, False
+                current = None
+                voice.occupied(False)
                 proc.full_speed(False)
             for j in jobs:
                 j.cancel()
-            if self.turn and not self.turn.done():
-                self.turn.cancel()
-                await asyncio.gather(self.turn, return_exceptions=True)
+            # Lo que está a medias no se pierde por colgar: acaba y queda escrito en la conversación.
+            for t in [self.turn, *self.behind]:
+                if t and t.live:
+                    if t.used or t.back:
+                        t.back = True
+                        _late.add(t.job)
+                        t.job.add_done_callback(_late.discard)
+                    else:
+                        await t.stop()
             self.pool.shutdown(wait=False)
 
     async def _warm(self):
@@ -171,13 +257,22 @@ class Talk:
             pass
 
     async def _idle(self):
+        cfg = db.get_setting("voice")
         while True:
-            await asyncio.sleep(2)
-            if self.playing or (self.turn and not self.turn.done()):
+            await asyncio.sleep(1)
+            if self.playing or self.approval or (self.turn and self.turn.live) or (self.ear and self.ear.on):
                 self.touched = time.time()
-            elif time.time() - self.touched > IDLE:
-                await self.close("He cerrado el micrófono porque llevábamos un rato en silencio.")
+            elif time.time() - self.touched > (cfg["talk"] if self.mode == "talk" else cfg["follow"]):
+                await self.close("He cerrado la conversación: llevábamos un rato en silencio." if self.mode == "talk" else "")
                 return
+
+    async def need(self, a):
+        """Algo que va por detrás necesita permiso: se pregunta cuando haya un hueco."""
+        await self._free()
+        if any(x["id"] == a["id"] for x in orchestrator.waiting()):
+            self.fresh()
+            self.approval = a
+            self.say("Para seguir con lo otro necesito tu permiso. " + a["reason"], "duda")
 
     async def _watch(self):
         """Cuenta de palabra los encargos que terminan, sin pisar lo que se esté diciendo."""
@@ -186,22 +281,18 @@ class Talk:
             while True:
                 e = await q.get()
                 d = e["data"]
-                if e["type"] == "task" and d["status"] in ("running", "planning"):
+                if e["type"] == "task" and d["status"] in ("running", "planning", "queued"):
                     self.jobs[d["id"]] = True
-                elif e["type"] == "approval" and d["status"] == "pending" and not (self.task and d["task_id"] == self.task["id"]):
-                    while self.state != "listening" or self.approval or (self.ear and self.ear.on):
-                        await asyncio.sleep(0.3)
-                    if any(x["id"] == d["id"] for x in orchestrator.waiting()):
-                        self.sent, self.started, self.approval = [], 0, d
-                        self.say("Un trabajo necesita tu permiso. " + d["reason"])
+                elif e["type"] == "approval" and d["status"] == "pending" and work.job(d["task_id"]):
+                    await self.need(d)
                 elif e["type"] == "task" and d["id"] in self.jobs and d["status"] in ("completed", "failed") and work.job(d["id"]):
                     self.jobs.pop(d["id"])
-                    while self.state != "listening" or (self.ear and self.ear.on):
-                        await asyncio.sleep(0.3)
+                    await self._free()
                     good = d["status"] == "completed"
-                    self.notes.append(f"El encargo «{d['title']}» ha terminado {'bien' if good else 'mal'}. Resultado: {(d['result'] or '')[:3000]}")
-                    self.sent, self.started = [], 0
-                    self.say(f"Ya está: {d['title']}. ¿Te lo resumo?" if good else f"No ha salido bien lo de {d['title']}. ¿Te cuento por qué?")
+                    self.notes.append(f"El encargo «{d['title']}» ha terminado {'bien' if good else 'mal'} y se lo acabas de decir. Resultado: {(d['result'] or '')[:3000]}")
+                    self.fresh()
+                    self.touched = time.time()
+                    self.say(f"Ya está: {d['title']}. ¿Te lo resumo?" if good else f"No ha salido bien lo de {d['title']}. ¿Te cuento por qué?", "exito" if good else "error")
         finally:
             events.unsubscribe(q)
 
@@ -213,17 +304,22 @@ class Talk:
             self.playing = False
             self.touched = time.time()
             if self.tts.empty():
-                await self.set_state("approval" if self.approval else "thinking" if self.turn and not self.turn.done() else "listening")
+                await self.rest()
         elif m.get("type") == "hush":
-            await self.interrupt()
-            await self.set_state("listening")
+            await self.silence()
+        elif m.get("type") == "mode" and m.get("value") in ("talk", "attention"):
+            self.mode = m["value"]
+            await self.send("mode", value=self.mode)
+
+    async def rest(self):
+        await self.set_state("approval" if self.approval else "thinking" if self.turn and self.turn.live and not self.turn.quiet else "listening")
 
     # --- Oír ---
 
     async def _audio(self, raw):
         import numpy as np
         x = np.frombuffer(raw[:voice.CHUNK * 2], np.int16)
-        if len(x) != voice.CHUNK:
+        if len(x) != voice.CHUNK or self.deaf:
             return
         got = await asyncio.get_running_loop().run_in_executor(self.pool, self.ear.feed, x)
         # En cuanto Albert empieza a hablar, bajo la voz; si son palabras suyas y no eco, me callo del todo.
@@ -240,37 +336,77 @@ class Talk:
             if kind == "partial":
                 self.touched = time.time()
                 await self.send("partial", text=text)
-                # Dos palabras propias bastan para callarse; con una sola podría ser un ruido.
-                if self.playing and self.approval and words(text):
+                # Dos palabras propias bastan para callarse; con una sola podría ser un ruido, salvo que sea su nombre o una orden.
+                if self.playing and (len(words(text)) >= 2 or HUSH.match(router.norm(text)) or voice.order(text) or voice.called(text)[0] or self.approval and words(text)):
                     await self.hush()
-                elif self.playing and (len(words(text)) >= 2 or HUSH.match(router.norm(text))):
-                    await self.interrupt()
             elif kind == "final" and text:
                 await self.heard(text)
             elif kind == "final":
                 await self.send("partial", text="")
 
     async def hush(self):
+        """Se calla al instante. El trabajo sigue; lo que quedaba por decir se guarda hasta saber qué quiere Albert."""
+        rest = []
+        while not self.tts.empty():
+            rest.append(self.tts.get_nowait()[1:])
+            self.tts.task_done()
+        cut = self.playing or bool(rest)
+        if self.turn and cut and self.turn.held is None:
+            self.turn.held = [(x, None) for x in self.sent[max(0, self.started - 1):]] + rest
+            self.turn.said = " ".join(self.sent[:self.started])
         self.gen += 1
         self.playing = False
         await self.send("stop", gen=self.gen)
+        return cut
+
+    async def silence(self):
+        """«Silencio»: deja de hablar ya. Lo que esté haciendo sigue, y la respuesta queda escrita."""
+        await self.hush()
+        if self.turn and self.turn.live:
+            self.turn.quiet = True
+        await self.set_state("listening")
 
     async def interrupt(self):
-        """Se calla al instante y deja dicho a Claude hasta dónde se oyó."""
-        cut = self.playing or not self.tts.empty()
-        heard = " ".join(self.sent[:self.started])
-        await self.hush()
-        busy = self.turn and not self.turn.done()
-        if busy:
-            self.turn.cancel()
-            await asyncio.gather(self.turn, return_exceptions=True)
-        if cut and heard:
-            self.notes.append(f"Albert te ha interrumpido. De tu respuesta solo oyó: «{heard[-300:]}»")
-        return busy
+        """Se calla y deja lo que estaba haciendo."""
+        cut, t = await self.hush(), self.turn
+        if t and t.live:
+            await t.stop()
+        if t and (cut or t.held is not None) and t.said:
+            self.notes.append(f"Albert te ha interrumpido. De tu respuesta solo oyó: «{t.said[-300:]}»")
+        self.turn = None
+
+    async def off(self):
+        """«Deja de escuchar»: el micrófono se cierra antes de despedirse, y no vuelve hasta que Albert lo encienda a mano."""
+        self.deaf = True
+        await self.send("mic", on=False)
+        await asyncio.to_thread(voice.stop_wake)
+        await self.interrupt()
+        self.fresh()
+        self.say(voice.pick(voice.OFF))
+        await self.set_state("speaking")
+        asyncio.create_task(self._leave())
+
+    async def _leave(self):
+        await self._said()
+        await self.close()
 
     async def heard(self, text):
         self.touched = time.time()
+        named, rest = voice.called(text)
+        if named:
+            if not rest:        # solo su nombre
+                await self.hush()
+                self.fresh()
+                await self.set_state("listening")
+                return self.say(voice.pick(voice.HELLO))
+            text = rest
         t = router.norm(text).strip(" ¿?¡!.,")
+        order = voice.order(text)
+        if order == "deaf":
+            await self.send("user", text=text)
+            return await self.off()
+        if order == "silence":
+            return await self.silence()
         if self.approval:
             if self.approval["level"] != tools.ALWAYS and self.playing:
                 await self.hush()
@@ -284,156 +420,180 @@ class Talk:
             if (quick := router.match(text)) and "reply" in quick and quick["reply"] and "Cuándo" not in quick["reply"]:
                 self.say(quick["reply"])        # una pregunta suelta no cancela el permiso que espera
                 return
-            if self.task and self.approval["task_id"] == self.task["id"]:
+            if self.turn and self.turn.row and self.approval["task_id"] == self.turn.row.id:
                 orchestrator.decide(self.approval["id"], False, f"{self.device.name}, cambió de tema")
             self.approval = None        # el permiso de un trabajo en segundo plano sigue esperando en pantalla
-        waiting = self.turn and not self.turn.done() and not self.playing
-        if waiting and ACK.match(t):        # «vale», «ajá»: me acompaña mientras busco, no cambia nada
-            return
+        turn = self.turn if self.turn and self.turn.live else None
+        if order == "talk":
+            self.mode = "talk"
+            await self.hush()
+            self.fresh()
+            await self.send("mode", value="talk")
+            await self.set_state("listening")
+            return self.say(voice.pick(voice.READY))
+        if ACK.match(t):
+            if self.turn and self.turn.held:        # «vale, vale»: me acompaña, no me corta. Sigo donde iba
+                held, self.turn.held = self.turn.held, None
+                self.fresh()
+                for x in held:
+                    self.say(*x)
+                return
+            if turn and not self.playing:
+                return
         if HUSH.match(t):
             await self.interrupt()
             return await self.set_state("listening")
         if BYE.match(t) or (re.match(r"(?:vale |venga |bueno )?(?:adios|hasta luego|hasta manana)\b", t) and len(t.split()) < 5):
-            await self.interrupt()
-            self.sent, self.started = [], 0
-            self.say("Hasta luego, Albert.")
-            await self.tts.join()
-            for _ in range(50):
-                if not self.playing:
-                    break
-                await asyncio.sleep(0.1)
-            return await self.close()
-        # Una pregunta rápida mientras Claude trabaja («¿qué hora es?») se contesta aparte, sin parar el encargo.
-        if waiting and time.time() - self.turn_at > 3 and (hit := router.match(text)) and ("reply" in hit or REGISTRY[hit["tool"]].level == tools.AUTO):
-            try:
-                said = hit.get("reply") or (await tools.execute(hit["tool"], hit["args"], agent=hit["agent"], task_id=self.task["id"]))["text"]
-            except ToolError as e:
-                said = str(e)
-            self.notes.append(f"Mientras trabajabas, Albert: {text} / JARVIS: {said[:300]}")
-            return self.say(said[:300])
+            await self.hush()
+            self.fresh()
+            self.say("Hasta luego, Albert.", "saludo")
+            return asyncio.create_task(self._leave())
         # Si sigue hablando antes de que yo haya dicho nada, es la misma petición.
-        unfinished = self.turn and not self.turn.done() and not self.started and time.time() - self.turn_at < 4
-        previous = self.turn_text
-        if (self.turn and not self.turn.done()) or self.playing:
+        unfinished = turn and not self.started and not turn.used and time.time() - turn.at < 4
+        # Otra cosa mientras trabajo: lo primero sigue por detrás. Si lo corrige o solo me corta la palabra, se deja.
+        if turn and not unfinished and not FIX.match(t) and (turn.used or not self.sent):
+            await self.hush()
+            turn.back, turn.held = True, None
+            self.behind.append(turn)
+        elif turn or self.playing or self.turn and self.turn.held is not None:
             await self.interrupt()
         if unfinished:
-            text = f"{previous} {text}"
-        self.turn_text, self.turn_at, self.times = text, time.time(), {}
-        self.sent, self.started, self.shown = [], 0, None
+            text = f"{turn.text} {text}"
+        self.times = {}
+        self.fresh()
+        self.turn = new = Turn(self, text)
         await self.send("user", text=text)
         await self.set_state("thinking")
-        self.turn = asyncio.create_task(self._turn(text))
+        new.job = asyncio.create_task(self._turn(new))
 
     # --- Responder ---
 
-    async def _turn(self, text):
-        self.task = t = orchestrator.submit(text, self.conversation_id, "Voz", run=False)
+    async def _turn(self, turn):
+        text = turn.text
+        t = orchestrator.submit(text, self.conversation_id, "Voz", run=False)
         self.conversation_id = t["conversation_id"]
-        row = orchestrator._set(t["id"], status="running", started=db.now())
+        turn.row = row = orchestrator._set(t["id"], status="running", started=db.now())
         orchestrator._running[row.id] = asyncio.current_task()
-        out, private, ok = [], False, "completed"
+        out, private, ok = turn.out, False, "completed"
         try:
             hit = router.match(text)
             if hit and "reply" in hit:
                 out.append(hit["reply"])
-                self.say(hit["reply"])
+                turn.say(hit["reply"])
                 self.notes.append(f"Albert: {text} / JARVIS: {hit['reply']}")
             elif hit:
                 orchestrator._set(row.id, agent=hit["agent"])
                 orchestrator.log(row.id, f"Entendido en local. Uso {hit['tool']}.", hit["agent"])
-                r = await orchestrator.local(row, Free(), hit, self)
+                turn.used = True
+                r = await orchestrator.local(row, Free(), hit, turn)
                 private = bool(r and r.get("private"))
                 said = r["text"] if r else "De acuerdo, no lo hago."
                 if r and r.get("visual"):
-                    await self.visual(r["visual"])
+                    await turn.visual(r["visual"])
                 out.append(said)
-                self.say(said if len(said) < 400 else said[:400].rsplit(" ", 1)[0] + "… El resto lo tienes en pantalla.")
+                turn.say(said if len(said) < 400 else said[:400].rsplit(" ", 1)[0] + "… El resto lo tienes en pantalla.")
                 if not private or db.get_setting("cloud_private"):
                     self.notes.append(f"Albert: {text} / JARVIS: {said[:600]}")
             else:
-                slow = asyncio.create_task(self._slow())
+                slow = asyncio.create_task(self._slow(turn))
                 try:
-                    await self._ask(row, text, out)
+                    await self._ask(turn)
                 finally:
                     slow.cancel()
         except (ToolError, ProviderError) as e:
             ok = "failed"
             out.append(str(e))
-            self.say(str(e))
+            turn.say(str(e), "error")
         except asyncio.CancelledError:
             ok = "cancelled"
         except Exception as e:  # noqa: BLE001 - la conversación tiene que seguir
             ok = "failed"
             orchestrator.log(row.id, f"{type(e).__name__}: {e}")
             out.append("Algo ha fallado dentro de JARVIS. ¿Lo repites?")
-            self.say(out[-1])
+            turn.say(out[-1], "error")
         finally:
             orchestrator._running.pop(row.id, None)
             orchestrator._expire(row.id)
-            self.approval = None
+            if self.approval and self.approval["task_id"] == row.id:
+                self.approval = None
         full = " ".join(x.strip() for x in out).strip()
-        self._save(row, ok, full, private)
+        self._save(turn, ok, full, private)
         if ok == "cancelled":
             return
+        if turn.back:
+            return await self._tell(turn, ok, full)
         await self.tts.join()
-        if not self.playing and self.turn is asyncio.current_task():
-            await self.set_state("listening")
+        if not self.playing and self.turn is turn:
+            await self.rest() if self.approval else await self.set_state("listening")
 
-    async def _slow(self):
+    async def _tell(self, turn, ok, full):
+        """Ha acabado lo que seguía por detrás: se cuenta cuando haya un hueco, si la conversación sigue abierta."""
+        if turn in self.behind:
+            self.behind.remove(turn)
+        if current is not self or turn.quiet or not full:
+            return
+        self.notes.append(f"Ya le has contado lo que quedaba pendiente de «{turn.text[:200]}»: {full[:600]}")
+        await self._free()
+        self.fresh()
+        self.touched = time.time()
+        self.say(f"Sobre lo de antes. {full if len(full) < 450 else full[:450].rsplit('. ', 1)[0] + '. El resto lo tienes en pantalla.'}", "exito" if ok == "completed" else "error")
+
+    async def _slow(self, turn):
         """Si la respuesta tarda, una muletilla: el silencio parece que no ha oído."""
         await asyncio.sleep(2)
-        if not self.sent and self.tts.empty():
-            self.say(voice.CANNED[5])
+        if turn is self.turn and not self.sent and self.tts.empty():
+            turn.say(voice.pick(voice.THINK))
 
-    def _save(self, row, ok, text, private):
-        if not orchestrator.exists(row.id):     # la conversación se ha borrado mientras hablábamos
+    def _save(self, turn, ok, text, private):
+        if not orchestrator.exists(turn.row.id):     # la conversación se ha borrado mientras hablábamos
             return
         if ok == "cancelled":
-            text = " ".join(self.sent[:self.started])
-            text = text + " …" if text else ""
-        orchestrator.finish_voice(row, ok, text, self.shown, private)
+            text = turn.said + " …" if turn.said else ""
+        orchestrator.finish_voice(turn.row, ok, text, turn.shown, private)
 
-    async def _ask(self, row, text, out):
-        st = await claude.status()
-        if not st["ready"]:
-            raise ProviderError(f"{st['text']} Mientras tanto puedo abrirte programas, ver cómo va el PC y llevar tus tareas y recordatorios.")
-        orchestrator._set(row.id, execution="cloud")
-        head = mind.get(self.conversation_id)
-        head.notes += self.notes
-        self.notes, buf, first = [], "", True
-        async for kind, v in head.think(row.id, text, self, spoken=True):
-            if kind == "text":
-                if "pensar" not in self.times:
-                    self.trace(pensar=time.time() - self.turn_at)
-                out.append(v) if not out else out.__setitem__(-1, out[-1] + v)
-                buf += v
-                while True:
-                    part, buf = split(buf, first)
-                    if not part:
-                        break
-                    self.say(part)
-                    first = False
-            elif kind == "tool":        # antes de esperar, se dice lo que ya haya
-                if first and not buf.strip() and not self.sent and self.tts.empty():
-                    buf = random.choice(voice.CANNED[3:5])
-                self.say(buf)
-                buf, first = "", True
-                out.append("")
-                if name := mind.label(v):
-                    orchestrator.log(row.id, name)
-                    await self.send("doing", text=name)
-        self.say(buf)
+    async def _ask(self, turn):
+        for again in (True, False):
+            try:
+                return await self._think(turn)
+            except ProviderError as e:
+                orchestrator.log(turn.row.id, f"Modelo no disponible: {e}")
+                if e.kind in SWITCH and again and not turn.out and (await mind.providers.pick())[1]["ready"]:
+                    continue        # el otro modelo coge el relevo con la misma conversación
+                raise ProviderError(f"{e} Mientras tanto puedo abrirte programas, ver cómo va el PC y llevar tus tareas y recordatorios.", e.kind) from e
 
-    # --- Lo que pasa mientras Claude trabaja (door.Hear) ---
-
-    async def asked(self, text, approval):
-        self.approval = approval
-        self.say(text)
-
-    async def answered(self):
-        self.approval = None
-        await self.set_state("thinking")
-
-    async def visual(self, data):
-        self.shown = data
-        await self.send("visual", data=data)
+    async def _think(self, turn):
+        row, out, buf, first, feel = turn.row, turn.out, "", True, None
+        notes, self.notes = self.notes, []
+        async with mind.on(self.conversation_id, self.behind[-1].text if self.behind else "") as head:
+            head.notes += notes
+            async for kind, v in head.think(row.id, turn.text, turn, spoken=True):
+                if kind == "text":
+                    if "pensar" not in self.times:
+                        self.trace(turn, pensar=time.time() - turn.at)
+                    out.append(v) if not out else out.__setitem__(-1, out[-1] + v)
+                    buf += v
+                    while True:
+                        part, buf = split(buf, first)
+                        if not part:
+                            break
+                        turn.say(part, feel)
+                        first, feel = False, None
+                elif kind == "gesture":        # va con la frase que empieza ahí
+                    if buf.strip():
+                        turn.say(buf, feel)
+                        buf, first = "", False
+                    feel = v
+                elif kind == "tool":        # antes de esperar, se dice lo que ya haya
+                    if first and not buf.strip() and not self.sent and self.tts.empty():
+                        buf = voice.pick(voice.THINK)
+                    turn.say(buf, feel)
+                    buf, first, feel, turn.used = "", True, None, True
+                    out.append("")
+                    if name := mind.label(v):
+                        orchestrator.log(row.id, name)
+                        if not turn.back:
+                            await self.send("doing", text=name)
+            orchestrator._set(row.id, execution=head.maker.execution)
+            if (main := mind.minds.get(self.conversation_id)) and main is not head:      # ha contestado otra en paralelo: la principal tiene que saberlo
+                main.notes.append(f"Mientras trabajabas, Albert: {turn.text[:300]} / JARVIS: {' '.join(out).strip()[:600]}")
+        turn.say(buf, feel)

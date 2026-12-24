@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-encima"
+description = "Enables the encima command without any pre-configured scope."
+commands.allow = ["encima"]
+
+[[permission]]
+identifier = "deny-encima"
+description = "Denies the encima command without any pre-configured scope."
+commands.deny = ["encima"]

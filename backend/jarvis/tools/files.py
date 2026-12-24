@@ -6,10 +6,11 @@ import statistics
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 
-from .. import config, db
+from .. import config, db, gate, undo
 from . import ALWAYS, SUPERVISED, Args, ToolError, table, tool
 
 BLOCKED = re.compile(r"(^\.env|^\.ssh$|^\.aws$|^\.azure$|^\.gnupg$|^\.git$|^\.claude$|^id_(rsa|ed25519|ecdsa)|\.(pem|pfx|p12|key|kdbx|ppk)$"
@@ -194,3 +195,97 @@ def profile(a):
         else:
             out.append((c, "texto", len(vs) - len(full), f"{len(set(full))} valores distintos"))
     return {"text": f"{p.name}: {n} filas y {len(cols)} columnas.", "visual": table(["Columna", "Tipo", "Vacíos", "Resumen"], out)}
+
+
+# --- Lotes: ordenar carpetas sin miedo -----------------------------------------------
+
+class Op(Args):
+    do: Literal["move", "copy", "trash", "mkdir"]
+    path: str = Field(min_length=2, max_length=600, description="Ruta completa del archivo o carpeta (en mkdir, la carpeta nueva)")
+    to: str | None = Field(None, max_length=600, description="move y copy: ruta completa de destino, con el nombre final. Para renombrar, move con otro nombre")
+
+
+class Batch(Args):
+    ops: list[Op] = Field(min_length=1, max_length=400)
+
+
+MANY = 60           # más archivos a la papelera de una vez que esto, se pregunta
+
+
+def _own(raw):
+    """Una ruta que se puede mover o quitar: ni del sistema, ni credenciales, ni las carpetas de siempre, ni JARVIS."""
+    p = Path(os.path.expandvars(raw)).expanduser()
+    if not p.is_absolute():
+        raise ToolError(f"Hace falta la ruta completa: {raw}")
+    p = p.resolve()
+    home = gate.HOME
+    fixed = {home / x for x in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "AppData", "OneDrive", "Escritorio", "Documentos", "Descargas")} | {home, *home.parents}
+    if gate.SECRET.search(str(p)) or BLOCKED.search(p.name):
+        raise ToolError(f"{p.name} puede tener credenciales. No lo toco.")
+    if p in fixed or p == Path(p.anchor) or p.parent == Path(p.anchor) and p.is_dir() or any(gate._inside(p, d) for d in (*gate.SYSTEM, home / "AppData", config.DATA, config.ROOT)) or gate.SELF.search(str(p)) or str(raw).startswith("\\\\"):
+        raise ToolError(f"{p} es una carpeta importante o del sistema. No la muevo.")
+    return p
+
+
+def _count(p):
+    return sum(len(f) for _, _, f in os.walk(p)) if p.is_dir() else 1
+
+
+def _gone(a):
+    n = 0
+    for o in a.ops:
+        if o.do == "trash":
+            n += _count(Path(o.path))
+        if n > 100_000:
+            break
+    return n
+
+
+def _says(a):
+    k = {d: sum(o.do == d for o in a.ops) for d in ("move", "copy", "trash", "mkdir")}
+    bits = [f"{w} {k[d]}" for d, w in (("move", "mover"), ("copy", "copiar"), ("mkdir", "crear carpetas:")) if k[d]] + ([f"mandar a mi papelera {_gone(a)} archivos"] if k["trash"] else [])
+    return "Voy a " + ", ".join(bits) + ". Se puede deshacer."
+
+
+@tool("files.batch", "Mover, copiar, renombrar, crear carpetas o mandar a la papelera muchos archivos de una vez. No pisa nada: si el destino existe, añade un número. Se deshace con work_undo", Batch, level=SUPERVISED, private=True,
+      describe=_says, calm=lambda a: _gone(a) <= MANY)
+def batch(a):
+    plan = [(o, _own(o.path), _own(o.to) if o.to and o.do in ("move", "copy") else None) for o in a.ops]       # primero se comprueba todo
+    if bad := next((o for o, _, t in plan if o.do in ("move", "copy") and not t), None):
+        raise ToolError(f"Falta el destino de {bad.path}.")
+    done, fail = [], []
+    try:
+        for o, p, to in plan:
+            try:
+                if o.do == "mkdir":
+                    if not p.exists():
+                        new = [x for x in (p, *p.parents) if not x.exists()]
+                        p.mkdir(parents=True)
+                        done += [("mkdir", "", str(x)) for x in reversed(new)]
+                    continue
+                if not p.exists():
+                    fail.append(f"{p.name}: ya no existe")
+                    continue
+                if to:
+                    for x in reversed([x for x in to.parents if not x.exists()]):
+                        x.mkdir()
+                        done.append(("mkdir", "", str(x)))
+                    base, i = to, 2
+                    while to.exists() and to != p:
+                        to, i = base.with_name(f"{base.stem} ({i}){base.suffix}"), i + 1
+                    if to == p:
+                        continue
+                else:
+                    to = _trash(p)
+                if o.do == "copy":
+                    shutil.copytree(p, to) if p.is_dir() else shutil.copy2(p, to)
+                else:
+                    shutil.move(str(p), str(to))
+                done.append(("copy" if o.do == "copy" else "move", str(p), str(to)))
+            except OSError as e:
+                fail.append(f"{p.name}: {e.strerror or e}")
+    finally:
+        if done:
+            undo.note(done)
+    n = sum(d[0] != "mkdir" for d in done)
+    return {"text": f"{n} {'elemento cambiado' if n == 1 else 'elementos cambiados'}." + (f" {len(fail)} no: {'; '.join(fail[:8])}." if fail else "") + " Se puede deshacer con work_undo."}

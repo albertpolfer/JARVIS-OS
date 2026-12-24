@@ -120,8 +120,8 @@ async def _guardian():
 
 
 async def _vault():
-    if await asyncio.to_thread(vault_sync.sync) not in ("al día", "desactivado"):
-        events.emit("vault.sync", {}, persist=False)
+    await asyncio.to_thread(vault_sync.sync)
+    events.emit("vault.sync", vault_sync.last, persist=False)
 
 
 def start():

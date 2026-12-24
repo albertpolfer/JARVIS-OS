@@ -86,6 +86,42 @@ def voice_models():
     print("Descargando palabra de activación…", flush=True)
     download_models(model_names=["hey_jarvis_v0.1"])
     print("Voz lista.")
+    try:
+        meaning_model()
+    except OSError as e:        # la memoria sigue buscando por palabras
+        print(f"Sin búsqueda por significado de momento: {e}")
+
+
+def meaning_model():
+    """Modelo de significado para la memoria (multilingual-e5-small, licencia MIT). Se comprueba con la huella que publica Hugging Face."""
+    import hashlib
+    import shutil
+    import urllib.request
+    base, dest = "https://huggingface.co/intfloat/multilingual-e5-small/resolve/main/onnx/", config.MODELS / "meaning"
+    dest.mkdir(parents=True, exist_ok=True)
+
+    class Stay(urllib.request.HTTPRedirectHandler):       # la huella viene en la primera respuesta, antes de saltar al almacén
+        def redirect_request(self, *_):
+            return None
+    for name in ("tokenizer.json", "model.onnx"):
+        if (dest / name).exists():
+            continue
+        print(f"Descargando {name} de la memoria por significado (unos {470 if name == 'model.onnx' else 17} MB)…", flush=True)
+        try:
+            h = urllib.request.build_opener(Stay).open(urllib.request.Request(base + name, method="HEAD"), timeout=30).headers
+        except urllib.error.HTTPError as e:
+            if e.code not in (301, 302, 303, 307, 308):
+                raise
+            h = e.headers
+        want, part = (h.get("X-Linked-ETag") or "").strip('"'), dest / f"{name}.part"
+        with urllib.request.urlopen(base + name, timeout=60) as r, part.open("wb") as f:      # noqa: S310 - dirección fija https
+            shutil.copyfileobj(r, f, 1 << 20)
+        with part.open("rb") as f:
+            if len(want) == 64 and hashlib.file_digest(f, "sha256").hexdigest() != want:
+                part.unlink()
+                raise OSError(f"la huella de {name} no coincide")
+        part.replace(dest / name)
+    print("Memoria por significado lista.")
 
 
 def main():

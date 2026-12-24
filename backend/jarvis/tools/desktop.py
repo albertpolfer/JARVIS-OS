@@ -20,7 +20,7 @@ from pydantic import Field
 from .. import gate, proc
 from . import ALWAYS, SUPERVISED, Args, ToolError, here, tool
 
-user = ctypes.WinDLL("user32", use_last_error=True)
+user = ctypes.WinDLL("user32", use_last_error=True) if os.name == "nt" else None      # en Linux solo corren las pruebas
 _apps: dict[str, str] = {}
 _apps_at = 0.0
 _ui = threading.Lock()
@@ -142,6 +142,19 @@ def front(h):
     user.SetForegroundWindow(wintypes.HWND(h))
     user.keybd_event(0x12, 0, 2, 0)
     time.sleep(0.25)
+
+
+def foreground():
+    """El programa que Albert tiene delante (solo el nombre y el título, para la ventana de JARVIS)."""
+    if not user:
+        return None
+    h = user.GetForegroundWindow()
+    if not h:
+        return None
+    b = ctypes.create_unicode_buffer(200)
+    user.GetWindowTextW(wintypes.HWND(h), b, 200)
+    p = _process(h)
+    return None if CLOSED.match(p) or not p else {"app": re.sub(r"\.exe$", "", p, flags=re.I), "title": b.value[:120]}
 
 
 @tool("pc.windows", "Ventanas abiertas en el PC", private=True)
@@ -426,7 +439,7 @@ async def act(a):
         raise ToolError("Solo durante una conversación.")
     if not _seen["hwnd"] or not user.IsWindow(wintypes.HWND(_seen["hwnd"])):
         raise ToolError("Mira antes la ventana con screen_see.")
-    if "manos" not in door.granted:
+    if "manos" not in door.granted and gate.db.get_setting("autonomy") == "prudente":
         if not await door.ask("¿Me dejas manejar el ratón y el teclado durante esta conversación?", SUPERVISED, "screen.act", {"pasos": [s.model_dump(exclude_none=True) for s in a.steps]}):
             raise ToolError("Albert no quiere que maneje el ratón y el teclado.")
         door.granted.add("manos")

@@ -3,6 +3,7 @@ import { Download, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { act, api, ask, BUSY, useStore, type Agent, type Approval, type Memory as Mem, type Project, type Schedule, type Task, type TaskLog, type Todo, type Visual } from './store'
 import { ago, Btn, Danger, due, Empty, Field, Meter, Panel, Rich, Sheet, Show, STATUS, Switch, WHERE } from './ui'
 import { Permit } from './Home'
+import { Jobs, jobsOf } from './Jobs'
 
 const Page = ({ title, side, children }: { title: string; side?: ReactNode; children: ReactNode }) => <div className="page"><header><h1>{title}</h1>{side}</header>{children}</div>
 const tone = (s: Task['status']) => s === 'completed' ? 'good' : s === 'failed' ? 'bad' : s === 'awaiting_approval' ? 'ask2' : s === 'cancelled' ? '' : 'go'
@@ -18,13 +19,13 @@ const whenText = (s: Schedule) => {
 
 export function Command() {
   const s = useStore(x => x), [open, setOpen] = useState<string | null>(null), [todo, setTodo] = useState<Todo | 'new' | null>(null), [sch, setSch] = useState(false), [done, setDone] = useState(false)
-  const busy = s.tasks.filter(t => BUSY.includes(t.status)), past = s.tasks.filter(t => !BUSY.includes(t.status)).slice(0, 25)
+  const mine = jobsOf(s), busy = s.tasks.filter(t => BUSY.includes(t.status) && !mine.some(([j]) => j.task_id === t.id)), past = s.tasks.filter(t => !BUSY.includes(t.status) && t.status !== 'paused').slice(0, 25)
   const todos = s.todos.filter(t => t.done === done).sort((a, b) => (a.due ?? '9').localeCompare(b.due ?? '9'))
   const line = (t: Task) => <button key={t.id} type="button" className="row" onClick={() => setOpen(t.id)}><span><b>{t.title}</b><small>{busy.includes(t) ? s.logs[t.id]?.at(-1)?.text ?? WHERE[t.execution] : `${ago(t.finished)}. ${WHERE[t.execution]}${t.origin ? `, pedido desde ${t.origin}` : ''}`}</small></span><span className={`tag ${tone(t.status)}`}>{STATUS[t.status]}</span></button>
   return <Page title="Centro de mando" side={<Btn onClick={() => setSch(true)}><Plus size={18} />Programar</Btn>}>
     {s.approvals.map(a => <Permit key={a.id} a={a} />)}
     <div className="cols">
-      <Panel title="Encargos de JARVIS">{busy.map(line)}{past.map(line)}{!busy.length && !past.length && <Empty>Lo que me pidas aparecerá aquí con su resultado.</Empty>}</Panel>
+      <Panel title="Encargos de JARVIS" side={mine.length > 1 && <span className="tag">{mine.length} trabajos, {s.settings?.parallel ?? 3} a la vez</span>}><Jobs onOpen={setOpen} />{busy.map(line)}{past.map(line)}{!mine.length && !busy.length && !past.length && <Empty>Lo que me pidas aparecerá aquí con su resultado.</Empty>}</Panel>
       <div style={{ display: 'grid', gap: 30 }}>
         <Panel title="Tus tareas" side={<div className="acts"><Btn kind="bare" aria-pressed={done} onClick={() => setDone(!done)}>{done ? 'Ver pendientes' : 'Ver hechas'}</Btn><Btn kind="bare" aria-label="Añadir tarea" onClick={() => setTodo('new')}><Plus size={20} /></Btn></div>}>
           {todos.map(t => { const d = due(t.due); return <div key={t.id} className="row"><input type="checkbox" aria-label={`Hecha: ${t.title}`} checked={t.done} onChange={e => act(api(`/todos/${t.id}`, 'PUT', { title: t.title, due: t.due, project_id: t.project_id, done: e.target.checked }))} />
@@ -71,7 +72,7 @@ function TaskSheet({ id, onClose }: { id: string | null; onClose: () => void }) 
     {t.result && <Rich text={t.result} />}
     <Panel title="Registro">{logs.map(l => <div className="row" key={l.id}><span>{l.text}<small>{l.agent}</small></span><span className="tag">{new Date(l.at).toLocaleTimeString('es-ES')}</span></div>)}</Panel>
     <small>Identificador {t.id}. Creado {ago(t.created).toLowerCase()}{t.origin && ` desde ${t.origin}`}.</small>
-    {BUSY.includes(t.status) && <Btn kind="warn" onClick={() => act(api(`/tasks/${t.id}/cancel`, 'POST'), 'Encargo cancelado')}>Cancelar encargo</Btn>}</div>}</Sheet>
+    {[...BUSY, 'paused'].includes(t.status) && <Btn kind="warn" onClick={() => act(api(`/tasks/${t.id}/cancel`, 'POST'), 'Encargo cancelado')}>Cancelar encargo</Btn>}</div>}</Sheet>
 }
 
 // --- Agentes ----------------------------------------------------------------------------
@@ -91,13 +92,22 @@ export function Agents() {
 
 // --- Memoria ------------------------------------------------------------------------------
 
-const KIND: Record<string, string> = { personal: 'Personal', project: 'Proyecto', knowledge: 'Conocimiento', working: 'Temporal' }
+const KIND: Record<string, string> = { personal: 'Personal', preferencia: 'Preferencia', broma: 'Broma', project: 'Proyecto', knowledge: 'Conocimiento', operativa: 'Cómo se hace', working: 'Temporal' }
+interface Version { id: number; memory_id: string; at: string; action: 'update' | 'delete'; data: Mem }
+
+/** Cómo eran los recuerdos antes de cada cambio, para volver atrás o recuperar lo borrado. */
+function Past({ id, onDone }: { id?: string; onDone: () => void }) {
+  const [l, setL] = useState<Version[] | null>(null)
+  useEffect(() => { void act(api<Version[]>('/memory/versions' + (id ? `?id=${id}` : ''))).then(x => setL(x ?? [])) }, [id])
+  return <>{l?.map(v => <div className="row" key={v.id} style={{ flexWrap: 'wrap' }}><span style={{ minWidth: 200 }}><b>{v.data.title}</b><small>{v.data.body?.slice(0, 200)}</small><small>{v.action === 'delete' ? 'Borrado' : 'Cambiado'} {ago(v.at).toLowerCase()}</small></span><Btn onClick={async () => { if (await act(api(`/memory/versions/${v.id}/restore`, 'POST'), 'Recuperado')) onDone() }}>Recuperar</Btn></div>)}{l && !l.length && <Empty>No hay versiones anteriores.</Empty>}</>
+}
 export function Memory() {
-  const rev = useStore(s => s.memoryRev), projects = useStore(s => s.projects), online = useStore(s => s.link === 'online'), [q, setQ] = useState(''), [kind, setKind] = useState(''), [list, setList] = useState<Mem[] | null>(null), [ed, setEd] = useState<Partial<Mem> | null>(null)
+  const rev = useStore(s => s.memoryRev), projects = useStore(s => s.projects), online = useStore(s => s.link === 'online'), [q, setQ] = useState(''), [kind, setKind] = useState(''), [list, setList] = useState<Mem[] | null>(null), [ed, setEd] = useState<Partial<Mem> | null>(null), [old, setOld] = useState<string | null>(null), vault = useStore(s => s.vault)
   useEffect(() => { const t = setTimeout(() => api<Mem[]>(`/memory?${new URLSearchParams({ q, kind })}`).then(setList).catch(() => setList(l => l ?? [])), 180); return () => clearTimeout(t) }, [q, kind, rev, online])
   const body = (m: Partial<Mem>) => ({ title: m.title, body: m.body, kind: m.kind, importance: m.importance, project_id: m.project_id ?? null, status: m.status, share: m.share })
   const prop = list?.filter(m => m.status === 'proposed') ?? [], rest = list?.filter(m => m.status !== 'proposed') ?? []
-  return <Page title="Memoria" side={<div className="acts"><a className="btn btn-line" href="/api/memory/export" download><Download size={18} />Exportar</a><Btn kind="main" onClick={() => setEd({ kind: 'personal', importance: 3, status: 'confirmed', share: false })}><Plus size={18} />Añadir</Btn></div>}>
+  return <Page title="Memoria" side={<div className="acts"><Btn onClick={() => setOld('')}>Recuperar</Btn><a className="btn btn-line" href="/api/memory/export" download><Download size={18} />Exportar</a><Btn kind="main" onClick={() => setEd({ kind: 'personal', importance: 3, status: 'confirmed', share: false })}><Plus size={18} />Añadir</Btn></div>}>
+    {vault && vault.at > 0 && <small className={vault.ok ? '' : 'late'}>MegaMind: {vault.text}, {ago(new Date(vault.at * 1000).toISOString()).toLowerCase()}</small>}
     <div className="form"><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar en la memoria" aria-label="Buscar en la memoria" /><div className="seg">{[['', 'Todo'], ...Object.entries(KIND)].map(([k, l]) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}</div></div>
     {prop.length > 0 && <Panel title="JARVIS propone recordar">{prop.map(m => <div className="row" key={m.id} style={{ flexWrap: 'wrap' }}><span style={{ minWidth: 220 }}><b>{m.title}</b><small>{m.body}</small></span><Btn onClick={() => act(api(`/memory/${m.id}`, 'PUT', { ...body(m), status: 'confirmed' }), 'Guardado')}>Recordar</Btn><Btn kind="bare" onClick={() => act(api(`/memory/${m.id}`, 'DELETE'))}>Descartar</Btn></div>)}</Panel>}
     <Panel>{rest.map(m => <button type="button" className="row" key={m.id} onClick={() => setEd(m)}><span><b>{m.title}</b>{m.body !== m.title && <small style={{ whiteSpace: 'pre-wrap' }}>{m.body.slice(0, 220)}</small>}<small>{KIND[m.kind]}. {ago(m.updated)}. {m.share ? 'Claude puede usarlo' : 'Solo en tu PC'}</small></span></button>)}
@@ -108,7 +118,8 @@ export function Memory() {
       <div className="two"><Field label="Tipo"><select value={ed.kind} onChange={e => setEd({ ...ed, kind: e.target.value })}>{Object.entries(KIND).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field><Field label="Proyecto"><select value={ed.project_id ?? ''} onChange={e => setEd({ ...ed, project_id: e.target.value || null })}><option value="">Ninguno</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field></div>
       <Field label={`Importancia: ${ed.importance} de 5`}><input type="range" min={1} max={5} value={ed.importance} onChange={e => setEd({ ...ed, importance: Number(e.target.value) })} /></Field>
       <Switch on={!!ed.share} onChange={share => setEd({ ...ed, share })} label="Claude puede usarlo" hint="Si está apagado, este recuerdo no sale de tu PC." />
-      <div className="acts"><Btn kind="main" type="submit">Guardar</Btn>{ed.id && <Danger onYes={async () => { await act(api(`/memory/${ed.id}`, 'DELETE'), 'Borrado'); setEd(null) }}>Borrar</Danger>}</div></form>}</Sheet>
+      <div className="acts"><Btn kind="main" type="submit">Guardar</Btn>{ed.id && <Btn kind="bare" onClick={() => { setOld(ed.id!); setEd(null) }}>Versiones</Btn>}{ed.id && <Danger onYes={async () => { await act(api(`/memory/${ed.id}`, 'DELETE'), 'Borrado'); setEd(null) }}>Borrar</Danger>}</div></form>}</Sheet>
+    <Sheet open={old !== null} title="Recuperar recuerdos" onClose={() => setOld(null)}>{old !== null && <Past id={old || undefined} onDone={() => setOld(null)} />}</Sheet>
   </Page>
 }
 
@@ -126,7 +137,7 @@ export function Systems() {
     <div className="cols">
       <Panel title={node?.name ?? 'Tu PC'} side={m && <span className="tag">Encendido {Math.floor(m.uptime / 86400)} d {Math.floor(m.uptime / 3600) % 24} h</span>}>{m ? <><Meter label="CPU" value={m.cpu} /><Meter label="RAM" value={m.ram} text={`${m.ram_used.toLocaleString('es-ES')} de ${m.ram_total.toLocaleString('es-ES')} GB`} />{m.disks.map(x => <Meter key={x.device} label={`Disco ${x.device.slice(0, 2)}`} value={x.pct} text={`${x.free} GB libres`} />)}{m.battery != null && <Meter label={m.plugged ? 'Batería, cargando' : 'Batería'} value={Math.min(90, m.battery)} text={`${Math.round(m.battery)} %`} />}</> : <Empty>Sin datos: tu PC no está disponible.</Empty>}</Panel>
       <Panel title="Memoria por programa">{d ? <div style={{ paddingTop: 10 }}><Show v={{ type: 'bars', unit: 'MB', items: d.top.map(t => ({ label: t.name, value: t.mb })) }} /></div> : <Empty>{online ? 'Leyendo procesos…' : 'Sin datos.'}</Empty>}</Panel>
-      <Panel title="Docker">{k?.items.map(c => <div className="row" key={c.name}><span><b>{c.name}</b><small>{c.image}. {c.status}</small></span><Btn onClick={() => ctl(`@systems Haz ${c.running ? 'stop' : 'start'} del contenedor ${c.name}`)}>{c.running ? 'Parar' : 'Iniciar'}</Btn></div>)}{!k?.items.length && <Empty>{!k ? 'Consultando Docker…' : k.ok ? 'No hay contenedores.' : k.error}</Empty>}</Panel>
+      <Panel title="Docker">{k?.items.map(c => <div className="row" key={c.name}><span><b>{c.name}</b><small>{c.image}. {c.status}</small></span><Btn onClick={() => ctl(`@system Haz ${c.running ? 'stop' : 'start'} del contenedor ${c.name}`)}>{c.running ? 'Parar' : 'Iniciar'}</Btn></div>)}{!k?.items.length && <Empty>{!k ? 'Consultando Docker…' : k.ok ? 'No hay contenedores.' : k.error}</Empty>}</Panel>
       <Panel title="Servicios de Windows" side={d && <span className="tag">{d.services.filter(s => s.status === 'running').length} en marcha</span>}><input type="search" value={f} onChange={e => setF(e.target.value)} placeholder="Filtrar servicios" aria-label="Filtrar servicios" style={{ margin: '8px 0' }} /><div style={{ maxHeight: 420, overflow: 'auto' }}>{svc.slice(0, 80).map(s => <div className="row" key={s.name}><span>{s.label}<small>{s.name}</small></span><span className={`tag ${s.status === 'running' ? 'good' : ''}`}>{s.status === 'running' ? 'En marcha' : s.status === 'stopped' ? 'Parado' : s.status}</span></div>)}{d && !svc.length && <Empty>Ningún servicio coincide.</Empty>}</div></Panel>
     </div></Page>
 }

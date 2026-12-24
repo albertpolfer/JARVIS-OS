@@ -42,6 +42,7 @@ class Tool:
     execution: str = "local"
     describe: Callable | None = None        # frase clara para pedir permiso
     fingerprint: Callable | None = None     # ata el permiso al contenido exacto
+    calm: Callable | None = None            # con autonomía alta: ¿estos datos en concreto son inocuos?
 
 
 REGISTRY: dict[str, Tool] = {}
@@ -60,11 +61,11 @@ def args_hash(t: Tool, a: Args) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def policy(t: Tool, cloud: bool) -> str | None:
+def policy(t: Tool, cloud: bool, a=None) -> str | None:
     """None = permitido. Texto = motivo por el que hay que preguntar."""
     if t.level == ALWAYS:
         return "Esta acción siempre necesita tu permiso."
-    if t.level == SUPERVISED and t.name not in db.get_setting("auto_supervised"):
+    if t.level == SUPERVISED and t.name not in db.get_setting("auto_supervised") and not (t.calm and a is not None and db.get_setting("autonomy") != "prudente" and t.calm(a)):
         return "Esta acción cambia algo en el equipo."
     if cloud and t.private and not db.get_setting("cloud_private"):
         return "El resultado contiene datos privados y se enviaría a Claude."
@@ -88,7 +89,7 @@ async def execute(name: str, raw: dict, *, agent="core", allowed=None, task_id=N
         msg = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
         audit(task_id, agent, name, raw, "denied", msg)
         raise ToolError(f"Datos no válidos para {name}: {msg}") from e
-    reason = policy(t, cloud)
+    reason = policy(t, cloud, a)
     if reason:
         h = args_hash(t, a)
         ok = False

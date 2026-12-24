@@ -1,10 +1,11 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
-import { Activity, AudioLines, Brain, FolderGit2, LayoutGrid, ListChecks, Menu, MessageSquare, Settings, Users } from 'lucide-react'
+import { Activity, AudioLines, Brain, FolderGit2, LayoutGrid, ListChecks, Maximize2, Menu, MessageSquare, Minus, Settings, Users, X } from 'lucide-react'
 import './index.css'
 import './neural.css'
-import { Core } from './Core'
+import './presence.css'
+import { Face } from './face/Face'
 import { Escritorio } from './Escritorio'
 import { Float } from './Float'
 import { Home } from './Home'
@@ -12,7 +13,7 @@ import { Mission } from './Mission'
 import { SettingsView } from './SettingsView'
 import { connect, FLOAT, pair, setCallHandler, setNoticeHandler, toast, useStore, wake } from './store'
 import { Btn, Sheet } from './ui'
-import { called } from './voice'
+import { called, ear } from './voice'
 import { Agents, Command, Memory, Projects, Systems } from './Views'
 
 const NAV = [
@@ -21,11 +22,20 @@ const NAV = [
 ] as const
 const here = () => NAV.find(n => n[0] === location.hash.slice(1))?.[0] ?? 'escritorio'
 
+const native = (window as unknown as { __TAURI_INTERNALS__?: { invoke(c: string, a?: object): Promise<unknown> } }).__TAURI_INTERNALS__
+const win = (que: string) => void native?.invoke('ventana', { que }).catch(() => {})
+/** En el PC, el centro de control no lleva marco de Windows: esta franja lo mueve, y sus botones lo minimizan, amplían y esconden. */
+function Frame({ children }: { children: ReactNode }) {
+  if (!native) return children
+  return <div className="sin-marco"><header className="marco"><span onPointerDown={e => { if (e.button === 0 && e.detail < 2) win('arrastra') }} onDoubleClick={() => win('maximiza')}>JARVIS</span>
+    <Btn kind="bare" aria-label="Minimizar" onClick={() => win('minimiza')}><Minus size={15} /></Btn><Btn kind="bare" aria-label="Ampliar" onClick={() => win('maximiza')}><Maximize2 size={13} /></Btn><Btn kind="bare" aria-label="Cerrar" onClick={() => win('cierra')}><X size={16} /></Btn></header>{children}</div>
+}
+
 function Gate() {
   const [code, setCode] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const go = async (c: string) => { setBusy(true); setErr(''); try { await pair(c) } catch (e) { setErr((e as Error).message) } setBusy(false) }
   useEffect(() => { const m = /^#vincular=([\w-]+)$/.exec(location.hash); if (m) { history.replaceState(null, '', location.pathname); void go(m[1]) } }, [])
-  return <div className="gate"><Core mood={busy ? 'thinking' : 'offline'} label="JARVIS" /><h1>Vincula este dispositivo</h1><p style={{ maxWidth: '36ch', color: 'var(--dim)' }}>Pide un código en Ajustes, en un dispositivo ya vinculado, o con scripts\pair.ps1 en el PC.</p>
+  return <div className="gate"><div className="core"><Face mood={busy ? 'thinking' : 'standby'} /></div><h1>Vincula este dispositivo</h1><p style={{ maxWidth: '36ch', color: 'var(--dim)' }}>Pide un código en Ajustes, en un dispositivo ya vinculado, o con scripts\pair.ps1 en el PC.</p>
     <form onSubmit={e => { e.preventDefault(); void go(code) }}><input value={code} onChange={e => setCode(e.target.value)} aria-label="Código" placeholder="XXXXX-XXXXX" autoComplete="one-time-code" autoCapitalize="characters" maxLength={11} required /><Btn kind="main" type="submit" disabled={busy}>Vincular</Btn>{err && <p role="alert" className="late">{err}</p>}</form></div>
 }
 
@@ -49,11 +59,11 @@ setNoticeHandler(n => {
   if (FLOAT) { if (n.level !== 'approval') toast(n.body ? `${n.title}. ${n.body}`.slice(0, 220) : n.title); return }
   if (document.visibilityState === 'visible') toast(n.title)
 })
-setCallHandler(called)
+setCallHandler(called, ear)
 addEventListener('online', wake)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) wake() })
 if (FLOAT) document.documentElement.classList.add('flotante')
 else if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js')
 void navigator.storage?.persist?.()
 void connect()
-createRoot(document.getElementById('root')!).render(<StrictMode>{FLOAT ? <Float /> : <App />}</StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode>{FLOAT ? <Float /> : <Frame><App /></Frame>}</StrictMode>)

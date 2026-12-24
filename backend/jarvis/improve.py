@@ -114,7 +114,7 @@ async def run(t, scope, j):
     from . import orchestrator, work
     from .door import Door
     log = lambda x: orchestrator.log(t.id, x)  # noqa: E731
-    orchestrator._set(t.id, status="running", execution="cloud", agent="analyst")
+    orchestrator._set(t.id, status="running", execution="cloud", agent="core")
     start = git("rev-parse", "HEAD")
     d = await asyncio.to_thread(bench, t.id)
     log("Trabajo en una copia de mi código.")

@@ -13,7 +13,7 @@ from pathlib import Path
 from . import config, db, memory
 
 CHATS = Path.home() / ".claude" / "projects"
-SKIP = {".git", ".obsidian", ".claude", ".claude-code", ".panel", "node_modules", "99 - Adjuntos"}
+SKIP = {".git", ".obsidian", ".claude", ".claude-code", ".panel", "node_modules", "99 - Adjuntos", "12 - Memoria JARVIS"}      # la última es copia de la memoria, que ya se busca aparte
 STOP = set("que de la el en mi sobre los las un una con por para del es y a lo se me te al como más mas pero si no ya qué cómo cuál cual cuando donde hablamos hablado dijimos chat chats conversación nota notas tenía tengo hay era fue".split())
 _lock = threading.Lock()
 _fresh = 0.0
