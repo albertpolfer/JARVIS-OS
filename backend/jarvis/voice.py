@@ -17,7 +17,7 @@ import time
 import wave
 from pathlib import Path
 
-from . import config, db, decir, events, sound
+from . import config, db, decir, events, quien, sound
 
 RATE, CHUNK = 16000, 1280       # 80 ms por trozo
 ASR, SUPER = config.MODELS / "asr", config.MODELS / "supertonic"
@@ -55,7 +55,7 @@ def status():
     stt = _has("sherpa_onnx") and (ASR / "encoder.int8.onnx").exists() and base and _oww("silero_vad.onnx").exists()
     tts = _has("sherpa_onnx") and (SUPER / "vocoder.int8.onnx").exists()
     return {"stt": stt, "tts": tts, "wake": stt and _has("sounddevice") and _oww("hey_jarvis_v0.1.onnx").exists(),
-            "state": "active" if busy else state, "error": error, "voices": [{"id": k, "name": v} for k, v in VOICES.items() if k not in NATURAL or natural()] if tts else [], "call": call if time.time() - call.get("at", 0) < 20 else None}
+            "who": {"ready": quien.ready(), "known": quien.known()}, "state": "active" if busy else state, "error": error, "voices": [{"id": k, "name": v} for k, v in VOICES.items() if k not in NATURAL or natural()] if tts else [], "call": call if time.time() - call.get("at", 0) < 20 else None}
 
 
 def natural():
@@ -174,6 +174,7 @@ class Ear:
         from openwakeword.vad import VAD
         _asr()
         self.vad, self.pre, self.waiting = VAD(), collections.deque(maxlen=10 if waiting else 6), waiting       # en espera se guarda más: el nombre suele llegar flojo
+        self.clip = []
         self.reset()
 
     def reset(self):
@@ -213,9 +214,11 @@ class Ear:
             self.text = self._read()
         elif self.quiet == 4 and not HANGING.search(self.text):
             out.append(("final", self.text))
+            self.clip = self.buf        # quien.py mira de quién es
             self.reset()
         elif self.quiet >= 16:      # «recuérdame que…»: se le espera hasta 1,3 s
             out.append(("final", self.text))
+            self.clip = self.buf        # quien.py mira de quién es
             self.reset()
         elif len(self.buf) * CHUNK > LONG and not voiced:
             self.prefix, self.buf = self._read(), []
@@ -423,7 +426,7 @@ def _set(s, err=""):
 
 
 def tell():
-    events.emit("voice", {"state": "active" if busy else state, "error": error}, persist=False)
+    events.emit("voice", {"who": {"ready": quien.ready(), "known": quien.known()}, "state": "active" if busy else state, "error": error}, persist=False)
 
 
 def occupied(on):
@@ -505,6 +508,7 @@ def react(text, sure=False):
 
 
 def _listen():
+    import numpy as np
     import sounddevice as sd
     from openwakeword.model import Model
     cfg, q = db.get_setting("voice"), queue.Queue(maxsize=100)
@@ -544,6 +548,9 @@ def _listen():
                             if not hit[0] and alone(text):
                                 hit = (True, text)
                             best = 0.0
+                            if (hit[0] or sure or named) and order(hit[1]) not in ("deaf", "silence") and not quien.his(np.concatenate(ear.clip)):
+                                named = 0.0     # lo ha llamado otra persona, o la tele
+                                continue
                             if named:       # «Jarvis…», y tras una pausa, lo que quería
                                 named, text, sure = 0.0, f"Jarvis, {text}" if text and not hit[0] else text or "Jarvis", True
                             elif (hit[0] or sure) and not hit[1]:

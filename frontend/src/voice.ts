@@ -148,6 +148,29 @@ export async function start(call: Call = { mode: 'talk', text: '' }) {
     lock = await (navigator as Navigator & { wakeLock?: { request(k: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen').catch(() => null) ?? null
   } catch (e) { stop(); throw e }
 }
+/** Graba una frase y la devuelve a 16 kHz. Acaba sola cuando se deja de hablar, o a los 9 segundos. */
+export async function record(onLevel: (v: number) => void): Promise<string> {
+  if (live.phase !== 'idle') throw new Error('Termina antes la conversación.')
+  unlock(); hush()
+  const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).catch(() => { throw new Error('El micrófono no tiene permiso.') })
+  try {
+    await ctx!.audioWorklet.addModule('/mic-worklet.js')
+    const src = ctx!.createMediaStreamSource(st), mic = new AudioWorkletNode(ctx!, 'mic', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' }), got: Int16Array[] = []
+    src.connect(mic)
+    await new Promise<void>(done => {
+      let top = 0, calm = 0
+      mic.port.onmessage = e => {
+        const x = new Int16Array(e.data as ArrayBuffer); let s = 0; for (const v of x) s += v * v
+        const r = Math.sqrt(s / x.length); got.push(x); top = Math.max(top * .995, r); onLevel(Math.min(1, r / 3000)); calm = r < top * .16 ? calm + 1 : 0
+        if (got.length > 112 || got.length > 36 && calm > 11) done()
+      }
+    })
+    src.disconnect(); mic.disconnect()
+    const all = new Uint8Array(got.length * 2560); got.forEach((x, i) => all.set(new Uint8Array(x.buffer), i * 2560))
+    let bin = ''; for (let i = 0; i < all.length; i += 8192) bin += String.fromCharCode(...all.subarray(i, i + 8192))
+    return btoa(bin)
+  } finally { st.getTracks().forEach(t => t.stop()) }
+}
 /** Cierra el micrófono de verdad: sin pistas abiertas, Windows apaga su indicador. Lo que JARVIS esté diciendo puede acabar. */
 function mute() {
   stream?.getTracks().forEach(t => t.stop()); stream = null

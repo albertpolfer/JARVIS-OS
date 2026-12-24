@@ -3,7 +3,7 @@ import asyncio
 import time
 from datetime import datetime
 
-from . import config, db, meaning, providers, vault_sync, voice
+from . import config, db, meaning, providers, quien, vault_sync, voice
 
 OK, HALF, BAD = "ok", "half", "bad"
 
@@ -25,6 +25,8 @@ def _ear():
         return BAD, "Falta instalar el reconocimiento de voz"
     if st["error"]:
         return BAD, st["error"]
+    if db.get_setting("voice").get("only_me") and quien._m.get("bad"):
+        return HALF, f"Oigo a cualquiera: no puedo distinguir tu voz. {quien._m['bad']}"
     return OK, "Micrófono apagado, como lo dejaste" if st["state"] == "off" else "Atento a «Jarvis»"
 
 

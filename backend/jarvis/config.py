@@ -36,6 +36,7 @@ DEFAULTS = {
     "voice": {"reply": False, "voice": "supertonic-8", "speed": 1.0, "volume": 1.0, "model": "sonnet",
               "input": None, "wake_threshold": 0.5,
               "standby": True,      # espera a oír «Jarvis»; «deja de escuchar» lo apaga y se queda apagado
+              "only_me": False,     # solo atiende a la voz de Albert, si la ha enseñado (quien.py)
               "follow": 12,         # segundos que atiende después de «Jarvis»
               "talk": 180},         # segundos de silencio que aguanta una conversación antes de volver a esperar
     "proactive": {"level": "normal",      # silencio | discreto | normal | iniciativa (initiative.py)

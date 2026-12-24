@@ -86,11 +86,33 @@ def voice_models():
     print("Descargando palabra de activación…", flush=True)
     download_models(model_names=["hey_jarvis_v0.1"])
     natural_voice()
+    whose_model()
     print("Voz lista.")
     try:
         meaning_model()
     except OSError as e:        # la memoria sigue buscando por palabras
         print(f"Sin búsqueda por significado de momento: {e}")
+
+
+def whose_model():
+    """Modelo que distingue voces (3D-Speaker CAM++, licencia Apache 2.0). Solo se usa si Albert enseña la suya."""
+    import hashlib
+    import urllib.request
+
+    from . import quien
+    if quien.MODEL.is_file():
+        return
+    print("Descargando el modelo que distingue voces (28 MB)…", flush=True)
+    quien.MODEL.parent.mkdir(parents=True, exist_ok=True)
+    part = quien.MODEL.with_suffix(".part")
+    try:
+        urllib.request.urlretrieve(BASE + "speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx", part)      # noqa: S310 - dirección fija https
+        if hashlib.sha256(part.read_bytes()).hexdigest() != "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5":
+            raise OSError("la huella no coincide")
+        part.replace(quien.MODEL)
+    except OSError as e:        # sin él, JARVIS atiende a cualquiera, como hasta ahora
+        part.unlink(missing_ok=True)
+        print(f"Sin distinguir voces de momento: {e}")
 
 
 def natural_voice():

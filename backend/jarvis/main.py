@@ -1,5 +1,6 @@
 """API de JARVIS: REST, WebSocket y la propia interfaz web. Solo escucha en 127.0.0.1."""
 import asyncio
+import base64
 import contextlib
 import platform
 import re
@@ -13,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from . import __version__, auth, checks, config, crew, db, digest, door, events, improve, live, meaning, memory, mind, notify, orchestrator, providers, psast, recall, scheduler, sound, tools, vault_sync, voice
+from . import __version__, auth, checks, config, crew, db, digest, door, events, improve, live, meaning, memory, mind, notify, orchestrator, providers, psast, quien, recall, scheduler, sound, tools, vault_sync, voice
 from .agents import AGENTS
 from .providers import claude, local
 from .tools import desktop, files, system
@@ -671,6 +672,7 @@ class VoiceCfg(BaseModel):
     input: int | None = None
     wake_threshold: float = Field(0.5, ge=0.1, le=0.95)
     standby: bool = True
+    only_me: bool = False
     follow: int = Field(12, ge=5, le=60)
     talk: int = Field(180, ge=30, le=3600)
 
@@ -766,6 +768,36 @@ async def claude_check(_=D):
 @app.get("/api/voice")
 async def voice_info(_=D):
     return {**voice.status(), "devices": await asyncio.to_thread(voice.devices)}
+
+
+class Takes(In):
+    takes: list[str] = Field(min_length=3, max_length=5)      # PCM de 16 bits a 16 kHz, en base64
+
+
+@app.post("/api/voice/who")
+async def voice_who(b: Takes, _=D):
+    """Aprende la voz de Albert. El audio se usa aquí y se tira: solo queda la huella, en este PC."""
+    import numpy as np
+    if not quien.ready():
+        raise HTTPException(409, "Falta el modelo que distingue voces. Ejecuta scripts\\install-voice.ps1.")
+    try:
+        if any(len(t) > 900_000 for t in b.takes):
+            raise ValueError("Frase demasiado larga.")
+        alike = await asyncio.to_thread(quien.learn, [np.frombuffer(base64.b64decode(t, validate=True), "<i2") for t in b.takes])
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    db.set_setting("voice", {**db.get_setting("voice"), "only_me": True})
+    events.emit("settings", _settings())
+    voice.tell()
+    return {"alike": alike}
+
+
+@app.delete("/api/voice/who")
+def voice_who_forget(_=D):
+    quien.forget()
+    events.emit("settings", _settings())
+    voice.tell()
+    return {"ok": True}
 
 
 class Say(In):

@@ -27,11 +27,11 @@ export interface Device { id: string; name: string; kind: string; last_seen: str
 export interface ToolInfo { name: string; description: string; level: string; private?: boolean; execution?: string }
 export interface Agent { id: string; name: string; role: string; instructions: string; tools: ToolInfo[]; runs: number; last: string | null }
 export interface Metrics { cpu: number; ram: number; ram_used: number; ram_total: number; disk: number; disks: { device: string; total: number; free: number; pct: number }[]; battery: number | null; plugged: boolean | null; uptime: number; gpu?: { name: string; pct: number; mem: number; temp: number | null } | null; net?: { down: number; up: number } | null; front?: { app: string; title: string } | null }
-export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; error: string; voices: { id: string; name: string }[]; call: Call | null }
+export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; who: { ready: boolean; known: boolean }; error: string; voices: { id: string; name: string }[]; call: Call | null }
 export interface Call { mode: 'attention' | 'talk'; text: string }
 export interface Settings {
   roots: string[]; hosts: string[]; apps: Record<string, string>; auto_supervised: string[]; cloud_private: boolean; claude_enabled: boolean; claude_model: string
-  retention_days: number; voice: { reply: boolean; voice: string; speed: number; volume: number; model: string; input: number | null; wake_threshold: number; standby: boolean; follow: number; talk: number }
+  retention_days: number; voice: { reply: boolean; voice: string; speed: number; volume: number; model: string; input: number | null; wake_threshold: number; standby: boolean; only_me: boolean; follow: number; talk: number }
   brain: 'auto' | 'claude' | 'local'; local: { url: string; model: string }; persona: { humor: 0 | 1 | 2; title: string }; autonomy: 'prudente' | 'alta'; installs: 'preguntar' | 'proyectos' | 'todo'; parallel: number; learn: boolean; vault: string; vault_memory: boolean
   proactive: { level: 'silencio' | 'discreto' | 'normal' | 'iniciativa'; from: number; to: number; aloud: boolean }
   guardian: { enabled: boolean; disk_free_pct: number; ram_pct: number }; azure: { tenant?: string }; reduced_glow: boolean; tools: ToolInfo[]

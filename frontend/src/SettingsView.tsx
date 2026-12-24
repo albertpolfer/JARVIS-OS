@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { act, api, set, toast, useStore, type Settings as S, type VoiceInfo } from './store'
 import { ago, Btn, Danger, Field, Panel, Switch } from './ui'
-import { listen, speak } from './voice'
+import { listen, record, speak } from './voice'
 
 const save = (p: Partial<Omit<S, 'tools'>>) => act(api<S>('/settings', 'PUT', p).then(settings => { set({ settings }); return settings }))
 /** De viva voz se ajusta más fino que con la lista: se enseña el paso más cercano. */
@@ -33,6 +33,19 @@ function List({ items, add, remove, placeholder, children }: { items: string[]; 
 }
 
 const TABS = [['trato', 'Trato'], ['voz', 'Voz'], ['autonomia', 'Autonomía'], ['cerebro', 'Cerebro'], ['equipo', 'Equipo']] as const
+const PHRASES = ['Hola, Jarvis. Soy Albert y esta es mi voz de todos los días.', 'Mañana por la mañana quiero repasar los correos y la agenda con calma.', 'Si oyes la tele o a otra persona, no le hagas caso: el que manda soy yo.']
+/** Enseñarle su voz: tres frases, y la huella se queda en el PC. */
+function MiVoz({ who, on, save }: { who: { ready: boolean; known: boolean }; on: boolean; save: (v: boolean) => void }) {
+  const [step, setStep] = useState(-1), [vol, setVol] = useState(0)
+  const go = async () => {
+    try { const takes: string[] = []; for (let i = 0; i < PHRASES.length; i++) { setStep(i); takes.push(await record(setVol)) } setStep(3); await api('/voice/who', 'POST', { takes }); toast('Ya te conozco la voz.') }
+    catch (e) { toast(e instanceof Error ? e.message : 'No ha salido bien.') }
+    setStep(-1); setVol(0)
+  }
+  if (step >= 0) return <div className="lee" role="status"><small>{step < 3 ? `Lee en voz alta, ${step + 1} de 3` : 'Aprendiendo tu voz…'}</small><p>{PHRASES[step] ?? ''}</p><i style={{ transform: `scaleX(${step < 3 ? vol : 1})` }} /></div>
+  return <><Switch on={on} disabled={!who.known} onChange={save} label="Hacer caso solo a mi voz" hint={who.known ? 'Ayuda a no contestar a la tele o a otra gente, pero no es una cerradura: una voz parecida puede pasar. Apagarle el micrófono puede cualquiera.' : who.ready ? 'Antes tiene que aprender tu voz: tres frases, medio minuto.' : 'Falta el modelo que distingue voces. Ejecuta scripts\\install-voice.ps1.'} />
+    <div className="acts"><Btn disabled={!who.ready} onClick={() => void go()}>{who.known ? 'Volver a enseñársela' : 'Enseñarle mi voz'}</Btn>{who.known && <Danger onYes={() => void act(api('/voice/who', 'DELETE'), 'Huella borrada')}>Borrar mi huella</Danger>}</div></>
+}
 export function SettingsView() {
   const [tab, setTab] = useState('trato'), s = useStore(x => x), c = s.settings, [code, setCode] = useState<string | null>(null), [v, setV] = useState<(VoiceInfo & { devices: { input: Dev[] } }) | null>(null), [tenant, setTenant] = useState(c?.azure.tenant ?? ''), [vault, setVault] = useState(c?.vault ?? '')
   useEffect(() => { if (s.link === 'online') void api<typeof v>('/voice').then(setV).catch(() => {}) }, [s.link])
@@ -56,6 +69,7 @@ export function SettingsView() {
     {tab === 'voz' && <>
       <Panel title="Voz">{v && !(v.stt && v.tts) && <p className="empty">Falta instalar la voz. Ejecuta scripts\install-voice.ps1 en el PC.</p>}
       <Switch on={listening} disabled={!s.voice?.wake || !s.voice?.stt} onChange={on => act(listen(on))} label="Esperar a que digas «Jarvis»" hint={s.voice?.error || 'El micrófono del PC queda abierto y las frases se entienden aquí: si no van con él, se olvidan. Apagado, se cierra de verdad y sigue así al reiniciar.'} />
+      {s.voice && <MiVoz who={s.voice.who} on={c.voice.only_me} save={only_me => void voice({ only_me })} />}
       <Switch on={c.voice.reply} disabled={!s.voice?.tts} onChange={reply => voice({ reply })} label="Leer en alto lo que pido escribiendo" />
       <div className="form" style={{ paddingTop: 12 }}><div className="two"><Field label="Voz de JARVIS"><select value={c.voice.voice} onChange={e => voice({ voice: e.target.value })}>{v?.voices.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field><Field label="Velocidad"><select value={near([0.8, 0.9, 1, 1.1, 1.25, 1.5], c.voice.speed)} onChange={e => voice({ speed: Number(e.target.value) })}>{[0.8, 0.9, 1, 1.1, 1.25, 1.5].map(x => <option key={x} value={x}>{x.toLocaleString('es-ES')}</option>)}</select></Field></div>
         <Field label="Volumen de su voz" hint="Independiente del volumen de Windows."><select value={near([.5, .75, 1, 1.25, 1.6], c.voice.volume)} onChange={e => voice({ volume: Number(e.target.value) })}>{[[.5, 'Bajo'], [.75, 'Suave'], [1, 'Normal'], [1.25, 'Alto'], [1.6, 'Muy alto']].map(([n, t]) => <option key={n} value={n}>{t}</option>)}</select></Field>

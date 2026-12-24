@@ -19,7 +19,7 @@ import time
 from difflib import get_close_matches
 from concurrent.futures import ThreadPoolExecutor
 
-from . import crew, db, events, improve, initiative, mind, orchestrator, proc, router, sound, tools, voice, work
+from . import crew, db, events, improve, initiative, mind, orchestrator, proc, quien, router, sound, tools, voice, work
 from .door import Free
 from .providers import SWITCH, ProviderError
 from .tools import REGISTRY, ToolError
@@ -403,12 +403,22 @@ class Talk:
                 self.touched = time.time()
                 await self.send("partial", text=text)
                 # Dos palabras propias bastan para callarse; con una sola podría ser un ruido, salvo que sea su nombre o una orden.
-                if self.playing and (len(words(text)) >= 2 or HUSH.match(router.norm(text)) or voice.order(text) or voice.called(text)[0] or self.approval and words(text)):
+                if self.playing and (len(words(text)) >= 2 or HUSH.match(router.norm(text)) or voice.order(text) or voice.called(text)[0] or self.approval and words(text)) and (voice.order(voice.called(text)[1]) or await self._his(self.ear.buf)):
                     await self.hush()
             elif kind == "final" and text:
+                if voice.order(voice.called(text)[1]) not in ("deaf", "silence") and not await self._his(self.ear.clip):
+                    await self.send("partial", text="")
+                    continue
                 await self.heard(text)
             elif kind == "final":
                 await self.send("partial", text="")
+
+    async def _his(self, clip):
+        """¿Habla Albert? Sin su voz aprendida, siempre que sí."""
+        if not clip or not quien.on():
+            return True
+        import numpy as np
+        return await asyncio.to_thread(quien.his, np.concatenate(clip))
 
     async def hush(self):
         """Se calla al instante. El trabajo sigue; lo que quedaba por decir se guarda hasta saber qué quiere Albert."""
