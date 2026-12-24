@@ -298,7 +298,7 @@ def stream(text, rate, stop=None, whole=False):
                 except GeneratorExit:       # nadie la escucha ya: que deje de generar
                     stop.set()
                     raise
-        it = sound.flow(go(), cfg["voice"], model.sample_rate, rate, max(0.5, min(2.0, float(cfg["speed"]))), loud(), whole)
+        it = sound.flow(go(), cfg["voice"], model.sample_rate, rate, max(0.5, min(2.0, float(cfg["speed"]))), loud(), whole, early=True, stop=stop)
         first = next(it, None)          # si no llega ni el primer trozo, todavía se está a tiempo de usar la otra voz
         if first is None:
             raise VoiceError("La voz natural no ha dado sonido.")

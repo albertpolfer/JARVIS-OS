@@ -204,7 +204,7 @@ class Talk:
                     ready, stop = text in voice.CANNED, threading.Event()
                     self.halt = stop
                     # Si queda voz por sonar para rato, esta frase se prepara entera y sale a su volumen exacto; si no, empieza ya.
-                    whole = self.playing and self.until - t0 > voice.takes(text)
+                    whole = self.playing and self.until - t0 > voice.takes(text) or len(text) < 16       # «Vale.» se prepara en un suspiro
                     it = await asyncio.to_thread(voice.stream, text, self.rate, stop, whole) if self.rate and not ready else None
                     if stop.is_set():
                         if it:

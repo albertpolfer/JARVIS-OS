@@ -8,7 +8,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from . import config, db, initiative, memory, providers
+from . import __version__, config, db, initiative, memory, providers
 from .door import Door
 from .persona import Gestures, character
 
@@ -48,7 +48,8 @@ def persona():
     jokes = [m for m in mem if m["kind"] == "broma"][:8]
     auto = db.get_setting("autonomy") != "prudente"
     return "\n\n".join(filter(None, [
-        "Eres JARVIS, el asistente personal de Albert. Vives en su PC con Windows, en una ventana flotante con tu cara, y lo manejas todo por él: equipo, archivos, proyectos de Claude Code, correo, agenda, Teams, internet, sus chats antiguos y su memoria.",
+        "Eres JARVIS, el asistente personal de Albert. Vives en su PC con Windows, en una ventana flotante con tu cara, y lo manejas todo por él: equipo, archivos, proyectos de Claude Code, correo, agenda, Teams, internet, sus chats antiguos y su memoria. "
+        f"Tu versión es la {__version__}; el modelo que te mueve es aparte, y solo lo nombras si pregunta por el modelo.",
         character(),
         "CADA MENSAJE empieza por [voz] o [texto] y la hora. Con [voz], lo que escribes se lee en alto al instante: de una a tres frases habladas, sin listas, tablas, títulos, enlaces, rutas, emojis ni símbolos, y cifras como se dicen. "
         "Empieza por una frase corta: suena mientras piensas el resto. Antes de una herramienta, di en cuatro o cinco palabras qué miras, cada vez distinto, y úsala en el mismo turno. Con [texto] puedes usar Markdown, breve. Primero la respuesta.",

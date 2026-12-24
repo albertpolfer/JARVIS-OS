@@ -46,7 +46,7 @@ function Lines({ v }: { v: Visual }) {
 
 function Bars({ v }: { v: Visual }) {
   const I = v.items ?? [], max = v.max || Math.max(...I.map(i => Math.abs(i.value ?? 0)), 1e-9)
-  return <div className="g-barras">{I.map((i, n) => <div key={n} title={i.detail || undefined}><span>{i.label}</span><i><em style={{ width: `${Math.max(.8, Math.min(100, Math.abs(i.value ?? 0) / max * 100))}%`, animationDelay: `${Math.min(n, 12) * 45}ms` }} className={(i.value ?? 0) < 0 ? 'menos' : ''} /></i><b>{withUnit(i.value ?? 0, v.unit)}</b></div>)}</div>
+  return <div className="g-barras">{I.map((i, n) => <div key={n} title={i.detail || undefined}><span>{i.label}</span><i><em style={{ width: `${i.value ? Math.max(.8, Math.min(100, Math.abs(i.value) / max * 100)) : 0}%`, animationDelay: `${Math.min(n, 12) * 45}ms` }} className={(i.value ?? 0) < 0 ? 'menos' : ''} /></i><b>{withUnit(i.value ?? 0, v.unit)}</b></div>)}</div>
 }
 
 const polar = (r: number, a: number) => [100 + r * Math.sin(a), 100 - r * Math.cos(a)].map(q => q.toFixed(2)).join(' ')
