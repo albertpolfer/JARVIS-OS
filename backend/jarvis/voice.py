@@ -270,11 +270,11 @@ def _local(text, name, speed, steps):
     tts = _super()
     with _locks["speak"]:
         a = tts.generate(decir.spell(text), g)
-    out = list(sound.flow([np.array(a.samples, np.float32)], name, a.sample_rate, a.sample_rate, gain=loud()))
+    out = list(sound.flow([np.array(a.samples, np.float32)], name, a.sample_rate, a.sample_rate, gain=loud(), whole=True))
     return sound.wav(np.concatenate(out) if out else np.zeros(a.sample_rate // 10, np.float32), a.sample_rate)
 
 
-def stream(text, rate, stop=None):
+def stream(text, rate, stop=None, whole=False):
     """La voz natural, a trozos y a la frecuencia pedida: empieza a sonar en una décima. None si toca otra voz o esta no puede."""
     cfg = db.get_setting("voice")
     if cfg["voice"] not in NATURAL or not natural() or time.time() < _m.get("rest", 0):
@@ -293,7 +293,7 @@ def stream(text, rate, stop=None):
                 except GeneratorExit:       # nadie la escucha ya: que deje de generar
                     stop.set()
                     raise
-        it = sound.flow(go(), cfg["voice"], model.sample_rate, rate, max(0.5, min(2.0, float(cfg["speed"]))), loud())
+        it = sound.flow(go(), cfg["voice"], model.sample_rate, rate, max(0.5, min(2.0, float(cfg["speed"]))), loud(), whole)
         first = next(it, None)          # si no llega ni el primer trozo, todavía se está a tiempo de usar la otra voz
         if first is None:
             raise VoiceError("La voz natural no ha dado sonido.")
@@ -325,7 +325,7 @@ def speak(text, steps=8) -> bytes:
     import numpy as np
     cfg, text = db.get_setting("voice"), plain(text) or "Listo."
     speed, name = max(0.5, min(2.0, float(cfg["speed"]))), cfg["voice"]
-    if name in NATURAL and (it := stream(text, 24000)):
+    if name in NATURAL and (it := stream(text, 24000, whole=True)):
         return sound.wav(np.concatenate(list(it)), 24000)
     if name in EDGE:
         try:
@@ -371,12 +371,12 @@ def canned(text):
 # El reconocedor escribe «Jarvis» de muchas maneras: yarvis, y arvis, yar vis, jarris, darvis, karvis, ya vis…
 _NAME = r"(?:(?:(?:y|j|h|g|d|k|c|q|ll|ch|sh|dj|i) ?)?[ae]r+ ?(?:[vbw]it?|ri|vy)[szc]h?|(?:y|ll|j)a ?[vb]is|(?:y|ll|j|dj|ch) ?[ae]r+ ?[dg]i[szt])"
 _AT = re.compile(rf"^(?:(?:ya|que|the|te|y a|oye|hoy(?: es| a)?|hey|ey|eh|ok|okay|y|a|ah|ay|hola|vale|venga|a ver|bueno|perdona|para|espera|no|buenos dias|buenas tardes|buenas noches|buenas)[ ,.!¿?¡]+)?{_NAME}\b[ ,.:;!¿?¡]*")
-_SOFT = re.compile(r"^(?:(?:oye|hey|ey|ok|vale|y|a|no|por favor)[ ,.!]+)?(?:h?ar[bv](?:ey|i|y)s?|hard[iy]s?|harry|yar[bv]i|jar[bv]i|charli[es]*|ya[bv]is?|gar[bv]is?|(?:di|cl|c|g)ar[bv]i[sc]|(?:h|j|y)er[bv]i[sc]|cha[bv]is?|ya [bv]e[sz]|carris|y? ?a?ard[iy]s?|[jy]ard[iy](?: ?s)?)\b[ ,.:;!¿?¡]*")      # «Harvey», «Hardy»: solo cuentan si detrás viene una orden
+_SOFT = re.compile(r"^(?:(?:oye|hey|ey|ok|vale|y|a|no|por favor)[ ,.!]+)?(?:[jy]?h?ar[bv](?:ey|i|y)s?|y? ?argy|hard[iy]s?|harry|yar[bv]i|jar[bv]i|charli[es]*|ya[bv]is?|gar[bv]is?|(?:di|cl|c|g)ar[bv]i[sc]|(?:h|j|y)er[bv]i[sc]|cha[bv]is?|ya [bv]e[sz]|carris|y? ?a?ard[iy]s?|[jy]ard[iy](?: ?s)?)\b[ ,.:;!¿?¡]*")      # «Harvey», «Hardy»: solo cuentan si detrás viene una orden
 _END = re.compile(rf"[ ,.¿?¡!]+{_NAME}[ .!?]*$")
 SILENCE = re.compile(r"^(?:(?:vale|ok|no|oye|jarvis|por favor|ya)[ ,.]+)*(?:silencio|calla(?:te)?|chis+t?|sh+|basta|ya (?:vale|esta)|no hables(?: mas)?|deja de hablar|suficiente)(?:[ ,.]+(?:ya|jarvis|por favor|un (?:rato|momento)))*$")
 # Dejar de escuchar: se dice de mil maneras y tiene que valer cualquiera. Ante la duda, se apaga: encenderlo es un clic.
 _TAIL = r"(?:[ ,.]+(?:ya|jarvis|por favor|ahora(?: mismo)?|vale|gracias|venga|anda|hombre|todo|nada|mas|a mi|conversar|de una vez|de momento|por (?:ahora|hoy|un rato)|un (?:rato|momento|poco)|hasta .{1,30}|que .{1,40}|cuando .{1,30}|y .{1,30}|si .{1,20}))*[ .]*$"
-_HEAR = r"(?:e?scuch(?:ar|a|ando|es|e|as)(?:me|nos|te)?|esc?uchar(?:me)?|oir(?:me|nos)?|oyendo(?:me|nos)?|grabar(?:me|nos)?|grabando(?:me)?)"
+_HEAR = r"(?:e?scuch(?:ar|a|ando|es|e|as)(?:me|nos|te)?|esc?uchar(?:me)?|oir(?:me|nos)?|oyendo(?:me|nos)?|grabar(?:me|nos)?|grabando(?:me)?|des(?:pis|dich)ar(?:me)?|fijarme)"
 _MIC = r"(?:micros?|microfonos?|mic|escucha|oidos?|orejas?)"
 DEAF = re.compile(rf"(?:\b(?:deja(?:d|r|s|me|te|rme|rias?)?|dejes|deje|dejame|para(?:r|s)?|pares|cesa(?:r)?)(?: ya| ahora)?(?: de| tu| el)?(?: estar)? d?e?{_HEAR}{_TAIL}"
                   rf"|\b(?:ya )?no (?:quiero que )?(?:me |nos )?(?:sigas |estes |continues )?(?:escuches|escuchando(?:me)?|oigas|oyendo(?:me)?|grabes){_TAIL}"

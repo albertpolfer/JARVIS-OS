@@ -9,7 +9,7 @@ import threading
 from . import config, db
 
 FILE, MODEL = config.DATA / "voz.npy", config.MODELS / "quien" / "model.onnx"
-RATE, SHORT = 16000, 1.0        # con menos de un segundo de voz no se distingue a nadie: se da por bueno
+RATE, SHORT = 16000, 1.9        # «Jarvis, abre Chrome» dura uno y medio: con tan poco se rechazaba 1 de cada 9 órdenes suyas, así que se da por bueno
 _m: dict = {}
 _lock = threading.Lock()
 

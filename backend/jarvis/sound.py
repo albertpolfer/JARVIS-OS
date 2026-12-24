@@ -6,17 +6,17 @@ import wave
 import numpy as np
 
 TARGET = 10 ** (-19 / 20)       # volumen medio de la voz, igual para todas
-_gains: dict = {}               # lo aprendido de cada voz: la primera frase ya sale a su volumen
+_usual: dict = {}               # nivel habitual de cada voz, en dB
 
 
 class Level:
-    """Mantiene la voz al mismo volumen. Oye el primer tercio de segundo de cada frase antes de soltarlo, para que empiece ya en su sitio;
-    después corrige despacio, para no aplastar la entonación. Nunca satura."""
-    AHEAD = .3
+    """Mantiene la voz al mismo volumen. Cada voz tiene su nivel habitual, que se aprende: las frases empiezan con él, sin esperar,
+    y lo que se va oyendo de la frase pesa cada vez más. Fiarse solo del principio engaña: una palabra fuerte hundía el resto. Nunca satura."""
+    TRUST, WINDOW, SPEED, AHEAD = 1.0, 3.0, 8, .3       # segundos que vale lo aprendido, memoria de la frase, dB por segundo y espera si la voz es nueva
 
-    def __init__(self, voice, rate):
-        self.voice, self.rate, self.gain = voice, rate, None
-        self.usual, self.power, self.heard, self.held = _gains.get(voice), 0.0, 0.0, []
+    def __init__(self, voice, rate, whole=False):
+        self.voice, self.rate, self.whole, self.gain, self.held = voice, rate, whole, None, []
+        self.usual, self.power, self.mean, self.heard = None if whole else _usual.get(voice), 0.0, 0.0, 0.0
 
     def _measure(self, x):
         n = max(1, self.rate // 25)
@@ -24,27 +24,37 @@ class Level:
             p, s = float(np.mean(x[i:i + n] ** 2)), len(x[i:i + n]) / self.rate
             if p > max(self.power * .02, 1e-6):         # solo cuenta la voz: los silencios no suben el volumen
                 self.heard += s
-                self.power += (p - self.power) * min(1.0, s / min(1.6, self.heard))
+                self.power += (p - self.power) * min(1.0, s / min(self.WINDOW, self.heard))
+                self.mean += (p - self.mean) * s / self.heard
 
     def _want(self):
-        return float(np.clip(TARGET / max(self.power, 1e-9) ** .5, .25, 6))
+        db = _db(self.power)
+        if self.usual is not None:
+            h = min(self.heard, self.WINDOW)
+            db = (self.TRUST * self.usual + h * db) / (self.TRUST + h)
+        return float(np.clip(TARGET / 10 ** (db / 20), .25, 6))
 
     def __call__(self, x, last=False):
         self._measure(x)
         if self.gain is None:
             self.held.append(x)
-            if self.heard < self.AHEAD and not last and sum(map(len, self.held)) < self.rate:
+            if not last and (self.whole or self.usual is None and self.heard < self.AHEAD and sum(map(len, self.held)) < self.rate):
                 return np.zeros(0, np.float32)
             x, self.held = np.concatenate(self.held), []
-            # Un tercio de segundo engaña un poco (una palabra fuerte, un susurro): pesa también lo que suele hacer falta con esta voz.
-            self.gain = self._want() if self.usual is None else self._want() ** .8 * self.usual ** .2
-        if not len(x):
-            return x
-        old, room = self.gain, 10 ** (len(x) / self.rate * 8 / 20)      # como mucho, 8 dB por segundo
+            self.gain = TARGET / max(self.mean, 1e-9) ** .5 if self.whole else self._want()
+            self.gain = float(np.clip(self.gain, .25, 6))
+        if last and self.heard > .4:
+            now, was = _db(self.mean), _usual.get(self.voice)
+            _usual[self.voice] = now if was is None else was + (now - was) * min(.4, self.heard / 8)
+        if not len(x) or self.whole:
+            return soft(x * self.gain)
+        old, room = self.gain, 10 ** (len(x) / self.rate * self.SPEED / 20)
         self.gain = min(max(self._want(), old / room), old * room)
-        if last and self.heard > .8:
-            _gains[self.voice] = self.gain
         return soft(x * np.linspace(old, self.gain, len(x), dtype=np.float32))
+
+
+def _db(power):
+    return 10 * float(np.log10(max(power, 1e-9)))
 
 
 class Rate:
@@ -110,9 +120,9 @@ def soft(y):
     return np.where(a > .7, np.sign(y) * (.7 + .28 * np.tanh((a - .7) / .28)), y).astype(np.float32)
 
 
-def flow(chunks, voice, rate, to, speed=1.0, gain=1.0):
-    """Pasa una voz por el tratamiento completo. Entra en trozos float32 y sale en trozos float32 a la frecuencia pedida."""
-    pace, level, res, started = Pace(speed, rate), Level(voice, rate), Rate(rate, to), False
+def flow(chunks, voice, rate, to, speed=1.0, gain=1.0, whole=False):
+    """Pasa una voz por el tratamiento completo. Entra en trozos float32 y sale en trozos float32 a la frecuencia pedida. «whole»: nadie espera, y el volumen se calcula con la frase entera."""
+    pace, level, res, started = Pace(speed, rate), Level(voice, rate, whole), Rate(rate, to), False
     for c in chunks:
         c = np.asarray(c, np.float32).reshape(-1)
         if not started:         # el silencio del principio solo retrasa la respuesta
