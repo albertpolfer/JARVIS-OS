@@ -31,7 +31,7 @@ Versión 2.1.2, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660
 
 ## Límites
 
-- **Eco de los altavoces, simulado:** la ventana manda al servicio lo que suena por el altavoz y `eco.py` lo resta del micrófono. Con eco bajo, medio o fuerte (−35 a −10 dB frente a tu voz) no se cortó ni se contestó solo en 40 respuestas, y obedeció las 72 órdenes dichas por encima. Antes, a −20 dB o más, fallaba casi siempre. Si el altavoz suena tan fuerte como tú, a veces no oye que le cortas. El primer segundo tras arrancar aún está aprendiendo cómo suena la sala.
+- **Eco de los altavoces, simulado:** la ventana manda al servicio lo que suena por el altavoz y `eco.py` lo resta del micrófono. En el PC de casa, con eco de −35 a −10 dB frente a tu voz, falló en 1 de 30 respuestas (la 2.1.1, en 19 de 30). «No, mejor…» y «deja de escuchar» funcionan siempre; «espera» y «para, para» fallaron en 4 y 2 de 15, casi siempre en la primera respuesta. Si el altavoz suena tan fuerte como tú, a veces no oye que le cortas. El primer segundo tras arrancar aún está aprendiendo cómo suena la sala.
 - **Micrófono de casa:** llega muy flojo aunque Windows lo tiene al máximo. JARVIS lo compensa, pero de cerca acierta más.
 - **Con el micrófono apagado** no puede oír «vuelve a escuchar»: se enciende con el botón, con Ctrl+Alt+J o escribiéndole.
 - **Volumen:** desde la segunda frase de cada respuesta varía menos de 1 dB. La primera, menos de 2 dB; con el procesador lleno se midió un caso de 5.
