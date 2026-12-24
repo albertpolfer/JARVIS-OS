@@ -23,7 +23,8 @@ function Invoke-Jarvis {
     try { & $Py -m jarvis @args; if ($LASTEXITCODE) { throw "JARVIS ha devuelto un error ($LASTEXITCODE)." } } finally { Pop-Location }
 }
 function Test-Jarvis {
-    try { (Invoke-RestMethod "http://localhost:$Port/api/health" -TimeoutSec 3).app -eq 'jarvis' } catch { $false }
+    # Con «localhost», Windows prueba antes IPv6 y pierde 2 s: el servicio solo escucha en 127.0.0.1.
+    try { (Invoke-RestMethod "http://127.0.0.1:$Port/api/health" -TimeoutSec 3).app -eq 'jarvis' } catch { $false }
 }
 function Get-JarvisProcess {
     # Solo devuelve el proceso si de verdad es el servicio de esta carpeta.

@@ -8,6 +8,7 @@ Versión 2.1.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660
 - **«Deja de escuchar»** y sus variantes, con voces de prueba a volumen normal, bajo y muy bajo.
 - **Voz natural:** volumen de cada frase, tiempo hasta el primer sonido y palabras que se entienden mal.
 - **Conversaciones completas con Claude real y voces de prueba**, sin micrófono: entiende, dibuja lo que se le pide y se apaga con «deja de escuchar». Empieza a contestar en unos 2 segundos.
+- **Volver a la versión anterior** y subir otra vez, en una copia con todos los datos.
 - **Memoria por significado** y arranque sin conexión una vez descargados los modelos.
 - **Panel:** 60 imágenes por segundo a 1920×1080. Minimizado casi no gasta.
 - **De la 2.0:** conversación con Claude real, tres trabajos a la vez, recordar tras reiniciar, ventana flotante sin marco y transparente.
