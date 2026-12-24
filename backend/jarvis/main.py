@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from . import __version__, auth, checks, config, crew, db, digest, door, events, improve, live, meaning, memory, mind, notify, orchestrator, providers, psast, quien, recall, router, scheduler, sound, tools, vault_sync, voice
+from . import __version__, auth, checks, config, crew, db, digest, door, events, improve, live, meaning, memory, mind, notify, orchestrator, providers, psast, quien, recall, router, scheduler, sound, tools, usage, vault_sync, voice
 from .agents import AGENTS
 from .providers import claude, local
 from .tools import desktop, files, system
@@ -611,6 +611,11 @@ async def schedule_del(id_: str, _=D):
 async def system_view(_=D):
     top, services = await asyncio.gather(asyncio.to_thread(system.top, "memory", 12), asyncio.to_thread(system.service_list))
     return {"top": top, "services": services}
+
+
+@app.get("/api/usage")
+def usage_days(_=D):
+    return usage.days()
 
 
 @app.get("/api/checks")

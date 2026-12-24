@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from .. import config, db, proc
+from .. import config, db, proc, usage
 from . import ProviderError
 
 name = "Claude Code"
@@ -156,7 +156,7 @@ class Live:
         self.lost = not self.keep
         self._send({"type": "user", "message": {"role": "user", "content": text}})
         await self.p.stdin.drain()
-        self.pending, searches = True, set()
+        self.pending, searches, spent, now = True, set(), {}, {}
         try:
             while True:
                 d = await self.q.get()
@@ -164,13 +164,21 @@ class Live:
                     self.pending = False
                     raise ProviderError("Se ha cortado la conexión con Claude. ¿Lo repites?")
                 self.session = (d.get("session_id") or self.session) if self.keep else None
-                if d["type"] == "stream_event" and not d.get("parent_tool_use_id"):
+                if d["type"] == "stream_event" and d["event"]["type"] in ("message_start", "message_delta"):
+                    e, who = d["event"], d.get("parent_tool_use_id")
+                    if e["type"] == "message_start":
+                        now[who] = e["message"].get("id") or os.urandom(4).hex()
+                    if u := e.get("usage") or (e.get("message") or {}).get("usage"):
+                        spent[now.get(who)] = {**spent.get(now.get(who), {}), **{k: v for k, v in u.items() if v}}
+                elif d["type"] == "stream_event" and not d.get("parent_tool_use_id"):
                     e = d["event"]
                     if e["type"] == "content_block_delta" and e["delta"].get("type") == "text_delta":
                         yield "text", e["delta"]["text"]
                     elif e["type"] == "content_block_start" and e["content_block"]["type"] in ("tool_use", "server_tool_use"):
                         yield "tool", e["content_block"]["name"], None
                 elif d["type"] in ("assistant", "user") and isinstance(d["message"].get("content"), list):
+                    if d["type"] == "assistant" and d.get("parent_tool_use_id") and d["message"].get("usage"):       # los ayudantes no siempre mandan sus trozos
+                        spent.setdefault(d["message"].get("id"), d["message"]["usage"])
                     for b in d["message"]["content"]:
                         if b.get("type") == "tool_use":
                             if b["name"] == "WebSearch":
@@ -185,6 +193,7 @@ class Live:
                         _fail(str(d.get("result") or "")[:300], d.get("api_error_status"))
                     return
         finally:
+            usage.note("trabajo" if self.keep else "charla", spent)
             if self.pending and self.p and self.p.returncode is None:       # Albert ha interrumpido
                 self._send({"type": "control_request", "request_id": os.urandom(6).hex(), "request": {"subtype": "interrupt"}})
 

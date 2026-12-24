@@ -136,13 +136,21 @@ interface Sys { top: { name: string; count: number; mb: number }[]; services: { 
 interface Dock { ok: boolean; error?: string; items: { name: string; image: string; status: string; running: boolean }[] }
 /** Una medida en grande con su estela: lo que ha hecho mientras JARVIS miraba. */
 function Trail({ i, label, value, text, unit }: { i: 0 | 1; label: string; value: number; text: string; unit: string }) {
-  const d = trail.length > 1 ? trail.map(t => t[i]) : [value, value], x = (k: number) => 300 - (d.length - 1 - k) * (300 / Math.max(11, d.length - 1)), y = (v: number) => 66 - v * .62, line = d.map((v, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)} ${y(v).toFixed(1)}`).join('')
+  const d = trail.length > 1 ? trail.map(t => t[i]) : [value, value], x = (k: number) => k * (300 / (d.length - 1)), y = (v: number) => 66 - v * .62, line = d.map((v, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)} ${y(v).toFixed(1)}`).join('')
   return <div className={value > 90 ? 'hot' : ''}><p><span>{label}</span><b>{text}</b><small>{unit}</small></p>
     <svg viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden><defs><linearGradient id={`estela${i}`} x1="0" x2="1" y1="0" y2="0"><stop offset="0" stopColor="var(--tono)" stopOpacity="0" /><stop offset="1" stopColor="var(--tono)" /></linearGradient></defs><path d={`${line}L300 70L${x(0).toFixed(1)} 70Z`} fill={`url(#estela${i})`} opacity=".16" /><path d={line} fill="none" stroke={`url(#estela${i})`} strokeWidth="2" vectorEffect="non-scaling-stroke" /></svg></div>
 }
+interface Day { day: string; charla: number; trabajo: number; turns: number; cached: number }
+/** Lo que se ha leído y escrito con Claude. No enseña lo que queda del plan: Claude Code no lo dice. */
+function Spend({ d }: { d: Day[] }) {
+  const k = (n: number) => Math.round(n / 100) / 10, today = d[d.length - 1], sum = today.charla + today.trabajo
+  return <Panel title="Uso de Claude" side={<span className="tag">Miles de tokens por día</span>}>{d.some(x => x.turns) ? <div style={{ paddingTop: 10 }}>
+    <Show v={{ type: 'area', x: d.map(x => x.day.slice(8) + '/' + x.day.slice(5, 7)), series: [{ name: 'Conversación', values: d.map(x => k(x.charla)) }, { name: 'Trabajos', values: d.map(x => k(x.trabajo)) }] }} />
+    <small>{sum ? `Hoy, ${k(sum).toLocaleString('es-ES')} mil en ${today.turns} ${today.turns === 1 ? 'turno' : 'turnos'}. ` : 'Hoy, nada todavía. '}Sin contar lo que se relee de memoria. Lo que te queda del plan solo lo sabe Claude.</small></div> : <Empty>Se empieza a contar desde la próxima conversación.</Empty>}</Panel>
+}
 export function Systems() {
-  const m = useStore(s => s.metrics), node = useStore(s => s.node), online = useStore(s => s.link === 'online'), [d, setD] = useState<Sys | null>(null), [k, setK] = useState<Dock | null>(null), [f, setF] = useState(''), [load, setLoad] = useState(false), [ck, setCk] = useState<{ name: string; state: 'ok' | 'half' | 'bad'; text: string }[] | null>(null)
-  const pull = useCallback(() => { setLoad(true); void act(api<NonNullable<typeof ck>>('/checks')).then(x => x && setCk(x)); void act(api<Sys>('/system')).then(x => { if (x) setD(x); setLoad(false) }); void act(api<Dock>('/docker')).then(x => x && setK(x)) }, [])
+  const m = useStore(s => s.metrics), node = useStore(s => s.node), online = useStore(s => s.link === 'online'), [d, setD] = useState<Sys | null>(null), [k, setK] = useState<Dock | null>(null), [f, setF] = useState(''), [load, setLoad] = useState(false), [ck, setCk] = useState<{ name: string; state: 'ok' | 'half' | 'bad'; text: string }[] | null>(null), [use, setUse] = useState<Day[] | null>(null)
+  const pull = useCallback(() => { setLoad(true); void act(api<Day[]>('/usage')).then(x => x && setUse(x)); void act(api<NonNullable<typeof ck>>('/checks')).then(x => x && setCk(x)); void act(api<Sys>('/system')).then(x => { if (x) setD(x); setLoad(false) }); void act(api<Dock>('/docker')).then(x => x && setK(x)) }, [])
   useEffect(() => { if (online) pull() }, [online, pull])
   const ctl = (text: string) => act(ask(text), 'Encargado. Mira el Centro de mando.')
   const svc = d?.services.filter(s => (s.label + s.name).toLowerCase().includes(f.toLowerCase())) ?? []
@@ -152,6 +160,7 @@ export function Systems() {
       <Panel title={node?.name ?? 'Tu PC'} side={m && <span className="tag">Encendido {Math.floor(m.uptime / 86400)} d {Math.floor(m.uptime / 3600) % 24} h</span>}>{m ? <>{m.disks.map(x => <Meter key={x.device} label={`Disco ${x.device.slice(0, 2)}`} value={x.pct} text={`${x.free} GB libres`} />)}{m.battery != null && <Meter label={m.plugged ? 'Batería, cargando' : 'Batería'} value={Math.min(90, m.battery)} text={`${Math.round(m.battery)} %`} />}</> : <Empty>Sin datos: tu PC no está disponible.</Empty>}</Panel>
       <Panel title="Estado de JARVIS">{ck?.map(c => <div className={`chk ${c.state}`} key={c.name}><i /><span><b>{c.name}</b><small>{c.text}</small></span></div>)}{!ck && <Empty>{online ? 'Comprobando…' : 'Sin datos.'}</Empty>}</Panel>
       <Panel title="Memoria por programa">{d ? <div style={{ paddingTop: 10 }}><Show v={{ type: 'bars', unit: 'MB', items: d.top.map(t => ({ label: t.name, value: t.mb })) }} /></div> : <Empty>{online ? 'Leyendo procesos…' : 'Sin datos.'}</Empty>}</Panel>
+      {use && <Spend d={use} />}
       <Panel title="Docker">{k?.items.map(c => <div className="row" key={c.name}><span><b>{c.name}</b><small>{c.image}. {c.status}</small></span><Btn onClick={() => ctl(`@system Haz ${c.running ? 'stop' : 'start'} del contenedor ${c.name}`)}>{c.running ? 'Parar' : 'Iniciar'}</Btn></div>)}{!k?.items.length && <Empty>{!k ? 'Consultando Docker…' : k.ok ? 'No hay contenedores.' : k.error}</Empty>}</Panel>
       <Panel title="Servicios de Windows" side={d && <span className="tag">{d.services.filter(s => s.status === 'running').length} en marcha</span>}><input type="search" value={f} onChange={e => setF(e.target.value)} placeholder="Filtrar servicios" aria-label="Filtrar servicios" style={{ margin: '8px 0' }} /><div style={{ maxHeight: 420, overflow: 'auto' }}>{svc.slice(0, 80).map(s => <div className="row" key={s.name}><span>{s.label}<small>{s.name}</small></span><span className={`tag ${s.status === 'running' ? 'good' : ''}`}>{s.status === 'running' ? 'En marcha' : s.status === 'stopped' ? 'Parado' : s.status}</span></div>)}{d && !svc.length && <Empty>Ningún servicio coincide.</Empty>}</div></Panel>
     </div></Page>

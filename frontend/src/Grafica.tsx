@@ -34,7 +34,7 @@ function Lines({ v }: { v: Visual }) {
     <svg width={W} height={H} role="img" aria-label={v.title ?? 'Gráfica'}>
       <defs>{S.map((_, i) => <linearGradient key={i} id={`${id}${i}`} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={tint(i)} stopOpacity=".38" /><stop offset="1" stopColor={tint(i)} stopOpacity="0" /></linearGradient>)}<clipPath id={`${id}c`}><rect className="g-abre" x="0" y="0" width={W} height={H} /></clipPath></defs>
       {T.map(t => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className="g-red" /><text x={L - 7} y={y(t) + 4} textAnchor="end" className="g-eje">{fmt(t)}</text></g>)}
-      {X.map((s, i) => i % step ? null : <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} className="g-eje">{s}</text>)}
+      {X.map((s, i) => (n - 1 - i) % step ? null : <text key={i} x={Math.min(W - s.length * 3.5 - 1, Math.max(s.length * 3.5 + 1, x(i)))} y={H - 6} textAnchor="middle" className="g-eje">{s}</text>)}
       <g clipPath={`url(#${id}c)`}>{fill && S.length < 3 && S.map((s, i) => <path key={i} d={`${path(s.values)}L${x(s.values.length - 1)} ${y(Math.max(lo, 0))}L${x(0)} ${y(Math.max(lo, 0))}Z`} fill={`url(#${id}${i})`} />)}
         {S.map((s, i) => <path key={i} d={path(s.values)} className="g-linea" stroke={tint(i)} />)}</g>
       {S.map((s, i) => { const l = s.values.length - 1; return s.values[l] == null ? null : <circle key={i} cx={x(l)} cy={y(s.values[l]!)} r="4" fill={tint(i)} className="g-punta" /> })}

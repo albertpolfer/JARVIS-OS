@@ -251,6 +251,17 @@ class Audit(Base):
     ms: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class Usage(Base):
+    """Uso de Claude por día y por clase de trabajo (usage.py)."""
+    __tablename__ = "usage"
+    day: Mapped[str] = mapped_column(String, primary_key=True)
+    kind: Mapped[str] = mapped_column(String, primary_key=True)
+    turns: Mapped[int] = mapped_column(Integer, default=0)
+    fresh: Mapped[int] = mapped_column(Integer, default=0)
+    cached: Mapped[int] = mapped_column(Integer, default=0)
+    out: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String, primary_key=True)
