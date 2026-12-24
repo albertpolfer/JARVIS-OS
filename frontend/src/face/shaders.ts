@@ -25,7 +25,7 @@ void main(){ mat3 N; vec3 q=aP; float r=h(floor(aO.x*1.6)+floor(aO.y*1.6)*7.+flo
 export const SKIN_F = `#version 300 es
 precision highp float;
 in vec3 vP; in vec3 vN; in vec3 vO; in float vAO; in float vM; out vec4 o;
-uniform vec3 uHue,uRim; uniform float uT,uEnergy,uCrown,uWave,uLevel,uOpen,uFlow,uIn,uSmall; uniform float uSpec[24]; uniform int uPart;
+uniform vec3 uHue,uRim; uniform float uT,uEnergy,uCrown,uWave,uLevel,uOpen,uFlow,uFlowRate,uIn,uSmall; uniform float uSpec[24],uCell; uniform int uPart; uniform sampler2D uTex;
 float h1(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
 float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h1(i),h1(i+vec3(1,0,0)),f.x),mix(h1(i+vec3(0,1,0)),h1(i+vec3(1,1,0)),f.x),f.y),mix(mix(h1(i+vec3(0,0,1)),h1(i+vec3(1,0,1)),f.x),mix(h1(i+vec3(0,1,1)),h1(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float seg(vec2 p,vec2 a,vec2 b,inout float along,float base){vec2 d=b-a;float t=clamp(dot(p-a,d)/dot(d,d),0.,1.);float l=length(p-a-d*t);if(l<along){along=l;return base+t*length(d);}return -1.;}
@@ -50,6 +50,15 @@ void main(){
   c=mix(c,c*vec3(.92,.80,1.10)+vec3(.030,.010,.050)*k1,lip); c*=1.-.45*brow; c*=1.-.40*lid;
   vec3 H=normalize(K1+V), H2=normalize(K2+V); float gl=mix(26.,70.,lip), s=pow(max(dot(n,H),0.),gl)*mix(.16,.34,lip)+pow(max(dot(n,H2),0.),34.)*.13; c+=mix(uHue,vec3(1.),.6)*s*occ*smoothstep(.25,.6,ao);
   c+=uRim*fr*(.55+.45*max(dot(n,K3),0.)+.5*max(dot(n,K2),0.))*1.05;
+  // La piel son ceros y unos: la luz que recibe cada punto es la que enciende su cifra. Debajo queda un cristal oscuro que da el volumen.
+  if(uSmall<.5){
+    vec2 g=vec2(atan(vO.x,vO.z+3.)*11.,vO.y)/(uCell*vec2(.70,1.)), id=floor(g), f=fract(g); float r0=h1(vec3(id,1.));
+    float bit=step(.5,h1(vec3(id,2.+floor(uT*(.12+.10*uFlowRate)*(.3+r0*1.6)+r0*9.))));
+    vec2 dx=dFdx(g)*vec2(.5,1.),dy=dFdy(g)*vec2(.5,1.); if(abs(dx.x)+abs(dy.x)>1.){dx=dy=vec2(0.);} 
+    float m=textureGrad(uTex,vec2((f.x+bit)*.5,1.-f.y),dx,dy).a, on=.55+.75*r0, run=smoothstep(.90,1.,sin(id.y*.23+h1(vec3(id.x,0.,5.))*6.28-uT*(.5+.35*uFlowRate)));
+    float fino=1.-.55*max(lip,max(lid,0.)), lum=max(c.r,max(c.g,c.b));
+    vec3 glifo=c*(1.55*on)+mix(uHue,vec3(1.),.35)*run*(.10+.55*lum); c=mix(c,c*(.30+.30*smoothstep(.36,.9,uCell))+glifo*m*1.75,fino);
+  }
   // Costuras de luz: por ellas corre la energía. Con el trabajo y con la voz corre más.
   vec2 q=vec2(abs(vO.x),vO.y); float d=9.,al=0.,r; 
 #define S(a,b,e) r=seg(q,a,b,d,e); if(r>=0.) al=r;
@@ -58,8 +67,6 @@ void main(){
   float aa=max(fwidth(vO.x)+fwidth(vO.y),.03), core=1.-smoothstep(.028,.028+aa*1.1,d), halo=exp(-d*d*16.), groove=smoothstep(.0,.16,d);
   float pulse=pow(.5+.5*sin(al*.62-uFlow),10.), seamOn=(.34+1.5*pulse+.40*uLevel)*step(.0,vO.z+3.)*(1.-.5*uSmall);
   c*=mix(.62,1.,groove); c+=mix(uHue,vec3(1.),.35)*(core*.62+halo*.16)*seamOn;
-  // Trama fina de proyección, que se desvanece cuando no cabe en los píxeles.
-  float fine=clamp(1.-fwidth(vO.y)*5.5,0.,1.)*(1.-uSmall); c*=1.-.16*fine*(.5+.5*sin(vO.y*26.-uT*1.2)); 
   float side=clamp(abs(vO.x)/8.6,0.,1.); int b=int(side*23.); c+=uHue*uIn*uSpec[b]*(.10+.5*fr)*smoothstep(.2,1.,side);
   float wy=mix(-15.,17.,uWave), wv=uWave<0.?0.:exp(-pow((vO.y-wy)/1.15,2.)); c+=mix(uHue,vec3(1.),.45)*wv*.26;
   c+=mix(uHue,vec3(1.),.3)*edge*1.1; c*=1.-nk*.85;

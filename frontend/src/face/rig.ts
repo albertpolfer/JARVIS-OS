@@ -140,7 +140,7 @@ export class Rig {
     const look = Math.max(0, -this.gy) * .30; p.blinkL += look; p.blinkR += look
     this.accent = ease(this.accent, 0, dt, 5)
     const jaw = mouth[0] * talk
-    p.jaw += jaw * .62; p.wide += mouth[1] * talk * .75; p.round += mouth[2] * talk * .9; p.teeth += mouth[3] * talk * .6; p.press += mouth[4] * Math.min(1, talk * 1.4)
+    p.jaw += jaw * .5; p.wide += mouth[1] * talk * .7; p.round += mouth[2] * talk * .62; p.teeth += mouth[3] * talk * .6; p.press += mouth[4] * Math.min(1, talk * 1.4)
     if (talk) { p.smileL *= .65; p.smileR *= .65 }
 
     MORPHS.forEach((m, j) => {
