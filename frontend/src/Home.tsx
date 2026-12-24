@@ -69,7 +69,7 @@ function Talk({ onTyping }: { onTyping: (v: boolean) => void }) {
     <div className="talk-h"><select aria-label="Conversación" value={s.current ?? ''} onChange={e => e.target.value ? void openConversation(e.target.value) : set({ current: null })}>
       {!s.current && <option value="">Conversación nueva</option>}{s.conversations.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select>
       <Btn kind="bare" aria-label="Conversación nueva" title="Conversación nueva" onClick={() => { set({ current: null }); box.current?.focus() }}><Plus size={20} /></Btn>
-      {s.current && <Danger ask="Borrar" onYes={() => act(api(`/conversations/${s.current}`, 'DELETE'), 'Conversación borrada')}><Trash2 size={18} aria-label="Borrar conversación" /></Danger>}
+      {s.current && <Danger ask="Borrar" onYes={() => act(api(`/conversations/${s.current}`, 'DELETE'), 'Conversación borrada')}><Trash2 size={18} role="img" aria-label="Borrar conversación" /></Danger>}
     </div>
     <div className="stream">
       {!list?.length && !queued.length && <div className="empty"><p>Pídeme algo con tus palabras. Por ejemplo:</p><div className="acts" style={{ marginTop: 12 }}>{['¿Cómo va el PC?', 'Recuérdame mañana a las 9 ', '¿Qué tengo pendiente?', 'Investiga '].map(x => <Btn key={x} onClick={() => x.endsWith(' ') ? (setText(x), box.current?.focus()) : void send(x)}>{x.trim()}</Btn>)}</div></div>}
