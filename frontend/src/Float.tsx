@@ -10,7 +10,7 @@ import { Presence } from './Presence'
 import { act, api, ask, BUSY, pair, set, toast, useStore } from './store'
 import { Btn, Rich } from './ui'
 import { Show } from './Grafica'
-import { follow, hush, start, stop, useVoice } from './voice'
+import { follow, hush, start, stop, useDrawing, useVoice } from './voice'
 
 type Invoke = (cmd: string, args?: object) => Promise<unknown>
 const tauri = (window as unknown as { __TAURI_INTERNALS__?: { invoke: Invoke } }).__TAURI_INTERNALS__
@@ -32,7 +32,7 @@ export function Float() {
 }
 
 function Orb({ onOpen }: { onOpen: () => void }) {
-  const s = useStore(x => x), v = useVoice(), [open, setOpen] = useState(false), [text, setText] = useState(''), [corner, setCorner] = useState('abajo derecha'), [asked, setAsked] = useState<string | null>(null)
+  const s = useStore(x => x), v = useVoice(), [drawing, rub] = useDrawing(), [open, setOpen] = useState(false), [text, setText] = useState(''), [corner, setCorner] = useState('abajo derecha'), [asked, setAsked] = useState<string | null>(null)
   const [card, setCard] = useState<HTMLElement | null>(null), [seen, setSeen] = useState(() => !!localStorage.getItem('jarvis.flota')), [focus, setFocus] = useState(() => localStorage.getItem('jarvis.foco') === '1'), box = useRef<HTMLTextAreaElement>(null), body = useRef<HTMLDivElement>(null)
   const busy = s.tasks.filter(t => BUSY.includes(t.status)), mine = busy.find(t => t.id === asked), voiced = busy.find(t => t.origin === 'Voz'), jobs = busy.filter(t => t !== mine && t !== voiced)
   const talking = v.phase !== 'idle', answer = asked ? s.messages[s.current ?? '']?.find(m => m.task_id === asked && m.role === 'assistant') : undefined, draft = asked ? s.drafts[asked] : undefined
@@ -40,7 +40,7 @@ function Orb({ onOpen }: { onOpen: () => void }) {
   const mood: Mood = s.link !== 'online' ? 'offline' : v.phase === 'speaking' ? 'speaking' : s.approvals.length ? 'attention' : v.phase === 'listening' ? 'listening' : v.phase === 'thinking' || v.phase === 'connecting' || mine ? (working ? 'working' : 'thinking') : jobs.length ? 'working' : s.voice?.wake ? s.voice.state === 'off' ? 'muted' : 'standby' : 'idle'
   const status = s.link === 'unpaired' ? 'Vinculando esta ventana' : s.link === 'loading' ? 'Conectando' : s.link === 'offline' ? 'El servicio de JARVIS no responde. Reintento solo.' : s.claude && !s.claude.ready ? s.claude.text : ''
   const bubble = !open && !focus && (s.toast || (talking && v.doing) || (s.link === 'online' && !seen && !talking && 'Pulsa para hablar. Botón derecho para escribir. O Ctrl+Alt+J desde cualquier programa.')) || ''
-  const shown = open || s.approvals.length > 0 || !!(talking && v.visual) || !!bubble
+  const shown = open || s.approvals.length > 0 || !!drawing || !!bubble
 
   const talk = useCallback(() => {
     setSeen(true); localStorage.setItem('jarvis.flota', '1')
@@ -49,7 +49,7 @@ function Orb({ onOpen }: { onOpen: () => void }) {
   }, [v.phase])
   const write = useCallback((on: boolean) => {
     setSeen(true); localStorage.setItem('jarvis.flota', '1'); setOpen(on); void native('foco', { on })
-    if (on) { void api('/wake' + (s.current ? `?conversation_id=${s.current}` : ''), 'POST').catch(() => {}); setTimeout(() => box.current?.focus(), 60) } else { hush(); setAsked(null) }
+    if (on) { void api('/wake' + (s.current ? `?conversation_id=${s.current}` : ''), 'POST').catch(() => {}); setTimeout(() => box.current?.focus(), 60) } else { hush(); rub(); setAsked(null) }
   }, [s.current])
   useEffect(() => {
     Object.assign(window, { jarvis: (x: string) => { if (x === 'habla') talk(); else if (x === 'escribe') write(!open) } })
@@ -71,14 +71,14 @@ function Orb({ onOpen }: { onOpen: () => void }) {
   const send = async () => {
     const t = text.trim()
     if (!t) return
-    setText(''); if (box.current) box.current.style.height = 'auto'
+    rub(); setText(''); if (box.current) box.current.style.height = 'auto'
     try { setAsked(await ask(t)) } catch (e) { setText(t); toast(e instanceof Error ? e.message : 'No se ha enviado.') }
   }
   // Pulsar y arrastrar son cosas distintas: solo cuenta como clic si el ratón no se ha movido.
   const from = useRef<[number, number] | null>(null)
   const label = talking ? 'Terminar la conversación' : 'Hablar con JARVIS'
   return <div className={`flota ${corner}`}>
-    {shown && <section ref={setCard} className={open || s.approvals.length || v.visual ? 'fl-card' : 'fl-bubble'} aria-label="JARVIS">
+    {shown && <section ref={setCard} className={open || s.approvals.length || drawing ? 'fl-card' : 'fl-bubble'} aria-label="JARVIS">
       {open && <header><span>{s.conversations.find(c => c.id === s.current)?.title ?? 'Conversación nueva'}</span>
         <Btn kind="bare" aria-label={focus ? 'Salir del modo concentración' : 'Modo concentración'} aria-pressed={focus} title={focus ? 'Modo concentración: solo avisos importantes' : 'Modo concentración'} onClick={() => { localStorage.setItem('jarvis.foco', focus ? '0' : '1'); setFocus(!focus) }}>{focus ? <EyeOff size={17} /> : <Eye size={17} />}</Btn>
         <Btn kind="bare" aria-label="Mostrar el rostro" title="Mostrar el rostro" onClick={onOpen}><ScanFace size={17} /></Btn>
@@ -87,7 +87,7 @@ function Orb({ onOpen }: { onOpen: () => void }) {
         <Btn kind="bare" aria-label="Cerrar" title="Cerrar (Esc)" onClick={() => write(false)}><X size={18} /></Btn></header>}
       <div className="fl-body" ref={body}>
         {s.approvals.map(a => <Permit key={a.id} a={a} />)}
-        {talking && v.visual && <Show v={v.visual} />}
+        {drawing && <><Btn kind="bare" style={{ position: 'sticky', top: 0, zIndex: 1, marginLeft: 'auto', alignSelf: 'end', justifySelf: 'end' }} aria-label="Quitar el dibujo" title="Quitar el dibujo" onClick={rub}><X size={16} /></Btn><Show v={drawing} /></>}
         {open && status && <p className="fl-dim">{status}</p>}
         {(open || talking) && (mine || voiced) && !focus && <Activity task={(mine ?? voiced)?.id} max={4} />}
         {open && !talking && (answer ? <><Rich text={answer.text} /><Show v={answer.data} /></> : draft?.text ? <Rich text={draft.text} /> : null)}

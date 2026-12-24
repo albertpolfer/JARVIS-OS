@@ -46,7 +46,7 @@ function Lines({ v }: { v: Visual }) {
 
 function Bars({ v }: { v: Visual }) {
   const I = v.items ?? [], max = v.max || Math.max(...I.map(i => Math.abs(i.value ?? 0)), 1e-9)
-  return <div className="g-barras">{I.map((i, n) => <div key={n} title={i.detail || undefined}><span>{i.label}</span><i><em style={{ width: `${Math.max(.8, Math.min(100, Math.abs(i.value ?? 0) / max * 100))}%`, animationDelay: `${Math.min(n, 12) * 45}ms` }} className={(i.value ?? 0) < 0 ? 'menos' : ''} /></i><b>{withUnit(i.value ?? 0, v.unit)}</b></div>)}</div>
+  return <div className="g-barras">{I.map((i, n) => <div key={n} title={i.detail || undefined}><span>{i.label}</span><i><em style={{ width: `${i.value ? Math.max(.8, Math.min(100, Math.abs(i.value) / max * 100)) : 0}%`, animationDelay: `${Math.min(n, 12) * 45}ms` }} className={(i.value ?? 0) < 0 ? 'menos' : ''} /></i><b>{withUnit(i.value ?? 0, v.unit)}</b></div>)}</div>
 }
 
 const polar = (r: number, a: number) => [100 + r * Math.sin(a), 100 - r * Math.cos(a)].map(q => q.toFixed(2)).join(' ')
@@ -80,21 +80,33 @@ const Steps = ({ v }: { v: Visual }) => <ol className="g-pasos">{v.items?.map((i
 const Compare = ({ v }: { v: Visual }) => <div className="g-frente">{v.items?.map((i, n) => <section key={n} style={{ animationDelay: `${n * 120}ms`, ['--c' as string]: tint(n) }}><h4>{i.label}</h4>{i.detail && <p>{i.detail}</p>}<ul>{i.pros?.map((p, k) => <li key={'p' + k} className="si">{p}</li>)}{i.cons?.map((p, k) => <li key={'c' + k} className="no">{p}</li>)}</ul></section>)}</div>
 
 /** Esquema de piezas conectadas: se coloca solo, por niveles, y por cada unión circula lo que va de una a otra. */
+/** Parte un rótulo en renglones que caben; lo que no cabe en tres se corta con puntos suspensivos. */
+function wrap(t: string, n: number): string[] {
+  const out: string[] = []
+  for (const w of t.split(/\s+/).filter(Boolean)) { const l = out.length - 1; if (l >= 0 && out[l].length + w.length < n) out[l] += ' ' + w; else out.push(w) }
+  return out.length > 3 ? [...out.slice(0, 2), out[2] + '…'] : out
+}
 function Flow({ v }: { v: Visual }) {
   const [ref, W] = useWidth<HTMLDivElement>(), id = useId(), N = v.nodes ?? [], E = (v.links ?? []).filter(l => N.some(n => n.id === l.from) && N.some(n => n.id === l.to))
-  const { at, H, bw, bh, down } = useMemo(() => {
-    // Una unión que vuelve atrás (a una pieza nombrada antes) no empuja a nadie de nivel: así un ciclo también se dibuja.
-    const lv = new Map(N.map(n => [n.id, 0])), ix = new Map(N.map((n, i) => [n.id, i])), ahead = E.filter(l => ix.get(l.to)! > ix.get(l.from)!)
-    for (const n of N) for (const l of ahead) if (l.from === n.id) lv.set(l.to, Math.max(lv.get(l.to)!, lv.get(n.id)! + 1))
-    const rows: string[][] = []; N.forEach(n => { (rows[lv.get(n.id)!] ??= []).push(n.id) }); const lines = rows.filter(Boolean), wide = Math.max(...lines.map(r => r.length)), down = W < lines.length * 150, bh = 58
+  const { at, H, bw, bh, down, X, step } = useMemo(() => {
+    // Solo «vuelve atrás» la unión que cierra un ciclo: no empuja a nadie de nivel, y así un ciclo también se dibuja.
+    const lv = new Map(N.map(n => [n.id, 0])), seen = new Set<string>(), on = new Set<string>(), ahead: typeof E = []
+    const walk = (q: string) => { seen.add(q); on.add(q); for (const l of E) if (l.from === q && !on.has(l.to)) { ahead.push(l); if (!seen.has(l.to)) walk(l.to) } on.delete(q) }
+    for (const n of N) if (!seen.has(n.id) && !E.some(l => l.to === n.id)) walk(n.id)
+    for (const n of N) if (!seen.has(n.id)) walk(n.id)
+    for (let k = 0; k < N.length; k++) for (const l of ahead) lv.set(l.to, Math.max(lv.get(l.to)!, lv.get(l.from)! + 1))
+    const rows: string[][] = []; N.forEach(n => { (rows[lv.get(n.id)!] ??= []).push(n.id) }); const lines = rows.filter(Boolean), wide = Math.max(...lines.map(r => r.length)), down = W < lines.length * 225, bh = N.some(n => n.detail) ? (down ? N.some(n => n.label.length > 26) ? 84 : 66 : 100) : 58
+    const back = E.some(l => { const k = lv.get(l.to)! - lv.get(l.from)!; return k < 1 || k > 1 }), X = down && back ? W - 96 : W       // a la derecha queda sitio para lo que vuelve
     const at = new Map<string, [number, number]>()
-    if (down) { const bw = Math.min(230, (W - 12 * (wide - 1)) / wide); lines.forEach((r, i) => r.forEach((q, j) => at.set(q, [(W - (r.length * bw + (r.length - 1) * 12)) / 2 + j * (bw + 12) + bw / 2, 34 + i * 100]))); return { at, H: lines.length * 100 - 32, bw, bh, down } }
-    const cw = W / lines.length, bw = Math.min(190, cw - 46), H = Math.max(110, wide * 84); lines.forEach((r, i) => r.forEach((q, j) => at.set(q, [cw * (i + .5), H * (j + .5) / r.length]))); return { at, H, bw, bh, down }
+    if (down) { const bw = Math.min(280, (X - 12 * (wide - 1)) / wide), step = bh + 46; lines.forEach((r, i) => r.forEach((q, j) => at.set(q, [(X - (r.length * bw + (r.length - 1) * 12)) / 2 + j * (bw + 12) + bw / 2, bh / 2 + 4 + i * step]))); return { at, H: lines.length * step - 42, bw, bh, down, X, step } }
+    const cw = W / lines.length, bw = Math.min(190, cw - 96), h = Math.max(110, wide * (bh + 26)); lines.forEach((r, i) => r.forEach((q, j) => at.set(q, [cw * (i + .5), h * (j + .5) / r.length]))); return { at, H: h + (back ? 58 : 0), bw, bh, down, X, step: cw }
   }, [N, E, W])
-  return <div ref={ref} className="g-flujo" style={{ height: H }}><svg width={W} height={H} aria-hidden><defs><marker id={`${id}f`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0.8L7 4L0 7.2" fill="none" stroke="var(--tono)" strokeWidth="1.3" /></marker></defs>
-    {E.map((l, i) => { const [a, b] = at.get(l.from)!, [c, d] = at.get(l.to)!, back = down ? d <= b : c <= a, side = Math.sign(c - a), p = down && Math.abs(b - d) < 1 && side ? `M${a + side * bw / 2} ${b}L${c - side * (bw / 2 + 3)} ${d}` : down ? back ? `M${a + bw / 2} ${b}C${a + bw / 2 + 50} ${b} ${c + bw / 2 + 50} ${d} ${c + bw / 2} ${d}` : `M${a} ${b + bh / 2}C${a} ${(b + d) / 2} ${c} ${(b + d) / 2} ${c} ${d - bh / 2 - 3}`
-      : back ? `M${a} ${b + bh / 2}C${a} ${b + bh + 26} ${c} ${d + bh + 26} ${c} ${d + bh / 2 + 3}` : `M${a + bw / 2} ${b}C${(a + c) / 2} ${b} ${(a + c) / 2} ${d} ${c - bw / 2 - 3} ${d}`
-      return <g key={i}><path d={p} className="g-cable" markerEnd={`url(#${id}f)`} /><circle r="2.6" className="g-pulso"><animateMotion dur={`${2.2 + i % 3 * .5}s`} begin={`${i * .35}s`} repeatCount="indefinite" path={p} /></circle>{l.label && <text x={(a + c) / 2} y={(b + d) / 2 - (down ? 0 : 7)} textAnchor="middle" className="g-eje g-sobre">{l.label}</text>}</g> })}</svg>
+  return <div ref={ref} className={down ? 'g-flujo' : 'g-flujo ancho'} style={{ height: H }}><svg width={W} height={H} aria-hidden><defs><marker id={`${id}f`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0.8L7 4L0 7.2" fill="none" stroke="var(--tono)" strokeWidth="1.3" /></marker></defs>
+    {E.map((l, i) => { const [a, b] = at.get(l.from)!, [c, d] = at.get(l.to)!, back = down ? d <= b || d - b > step * 1.5 : c <= a || c - a > step * 1.5, side = Math.sign(c - a), p = down && Math.abs(b - d) < 1 && side ? `M${a + side * bw / 2} ${b}L${c - side * (bw / 2 + 3)} ${d}` : down ? back ? `M${a + bw / 2} ${b}C${a + bw / 2 + 58} ${b} ${c + bw / 2 + 58} ${d} ${c + bw / 2 + 3} ${d}` : `M${a} ${b + bh / 2}C${a} ${(b + d) / 2} ${c} ${(b + d) / 2} ${c} ${d - bh / 2 - 3}`
+      : back ? `M${a} ${b + bh / 2}C${a} ${b + bh / 2 + 52} ${c} ${d + bh / 2 + 52} ${c} ${d + bh / 2 + 3}` : `M${a + bw / 2} ${b}C${(a + c) / 2} ${b} ${(a + c) / 2} ${d} ${c - bw / 2 - 3} ${d}`
+      const [lx, ly, room] = back ? down ? [Math.max(a, c) + bw / 2 + 48, (b + d) / 2, W - Math.max(a, c) - bw / 2 - 50] : [(a + c) / 2, Math.max(b, d) + bh / 2 + 42, 260] : down ? [(a + c) / 2, (b + d) / 2, X * .7] : [(a + c) / 2, (b + d) / 2, Math.abs(c - a) - bw - 8]
+      const said = wrap(l.label ?? '', Math.max(7, Math.floor(room / 6.4)))
+      return <g key={i}><path d={p} className="g-cable" markerEnd={`url(#${id}f)`} /><circle r="2.6" className="g-pulso"><animateMotion dur={`${2.2 + i % 3 * .5}s`} begin={`${i * .35}s`} repeatCount="indefinite" path={p} /></circle>{said.map((t, k) => <text key={k} x={lx} y={ly + 4 + (k - (said.length - 1) / (down || back ? 2 : 1)) * 14 - (down || back ? 0 : 11)} textAnchor={back && down ? 'start' : 'middle'} className="g-eje g-sobre">{t}</text>)}</g> })}</svg>
     {N.map((n, i) => { const [a, b] = at.get(n.id)!; return <div key={n.id} className="g-nodo" style={{ left: a - bw / 2, top: b - bh / 2, width: bw, height: bh, animationDelay: `${i * 90}ms` }} title={n.detail}><b>{n.label}</b>{n.detail && <small>{n.detail}</small>}</div> })}</div>
 }
 

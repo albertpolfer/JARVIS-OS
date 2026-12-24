@@ -109,6 +109,10 @@ def _super():
     return _load("supertonic", make)
 
 
+def flows():
+    return db.get_setting("voice")["voice"] in NATURAL and natural()
+
+
 def pocket_env(offline=True):
     """Los modelos viven con los de JARVIS y, una vez bajados, no se vuelve a preguntar a internet por ellos."""
     os.environ["HF_HOME"], os.environ["HF_HUB_DISABLE_TELEMETRY"], os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = str(POCKET), "1", "1"
@@ -298,7 +302,7 @@ def stream(text, rate, stop=None, whole=False):
                 except GeneratorExit:       # nadie la escucha ya: que deje de generar
                     stop.set()
                     raise
-        it = sound.flow(go(), cfg["voice"], model.sample_rate, rate, max(0.5, min(2.0, float(cfg["speed"]))), loud(), whole)
+        it = sound.flow(go(), cfg["voice"], model.sample_rate, rate, max(0.5, min(2.0, float(cfg["speed"]))), loud(), whole, early=True, stop=stop)
         first = next(it, None)          # si no llega ni el primer trozo, todavía se está a tiempo de usar la otra voz
         if first is None:
             raise VoiceError("La voz natural no ha dado sonido.")
@@ -346,10 +350,10 @@ def speak(text, steps=8) -> bytes:
 
 
 # Para contestar al instante a su nombre. Se sintetizan al arrancar y no se repite la última.
-HELLO = ("¿Sí?", "Dime.", "Aquí estoy.", "Usted dirá.", "Soy todo oídos.", "¿Qué se te ha ocurrido?", "A tu disposición.", "Presente.")
-READY = ("Te escucho. Habla con calma.", "Venga, charlemos.", "Conversación abierta. Cuando quieras.", "Aquí me tienes, sin prisa.")
-THINK = ("A ver…", "Déjame ver…", "Un segundo…", "Mmm…", "Voy…")
-OFF = ("Dejo de escuchar. Para volver, tendrás que pulsar el micrófono.", "Micrófono apagado. Si me echas de menos, el botón sigue ahí.")
+HELLO = ("¿Sí?", "Adelante.", "Aquí estoy.", "Usted dirá.", "Soy todo oídos.", "¿Qué tenemos hoy?", "A la orden.", "Presente.")
+READY = ("Soy todo oídos. Con calma.", "Venga, charlemos.", "Conversación abierta. Sin prisa.", "Aquí estoy, y no tengo otra cosa que hacer.")
+THINK = ("A ver…", "Veamos…", "Un segundo…", "Mmm…", "Voy…")
+OFF = ("Dejo de escuchar. Para volver, hay que pulsar el micrófono.", "Micrófono apagado. El botón sigue ahí, por si hago falta.")
 CANNED = (*HELLO, *READY, *THINK, *OFF)
 _last: dict = {}
 

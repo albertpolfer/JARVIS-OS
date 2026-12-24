@@ -133,3 +133,45 @@ def test_estrena_la_voz_natural_una_sola_vez(monkeypatch):
     store["voice"] = {"voice": "supertonic-8", "speed": 1.1}
     voice.migrate()
     assert store["voice"]["voice"] == "supertonic-8"
+
+
+def test_mira_por_delante_y_no_se_atasca():
+    """La primera frase sale según se genera, pero sabiendo lo que viene: una floja se corrige. Ni pierde audio ni espera de más."""
+    import time
+
+    import numpy as np
+    from jarvis import sound
+    rng = np.random.default_rng(1)
+    x = (rng.normal(0, 1, 72000) * 10 ** (-30 / 20)).astype(np.float32)
+    sound._usual["v"] = -22.0
+
+    def made():
+        for i in range(0, len(x), 1920):
+            time.sleep(.01)
+            yield x[i:i + 1920]
+    t0, first, out = time.monotonic(), None, []
+    for y in sound.flow(made(), "v", 24000, 24000, early=True):
+        first = first or time.monotonic() - t0
+        out.append(y)
+    y = np.concatenate(out)
+    assert first < .2 and time.monotonic() - t0 < 1.5 and abs(len(y) - len(x)) < 600
+    assert abs(20 * np.log10(np.sqrt((y[-24000:] ** 2).mean())) + 19) < 1
+
+    def broken():
+        yield x[:1920]
+        raise RuntimeError("sin memoria")
+    try:
+        list(sound.flow(broken(), "v", 24000, 24000, early=True))
+        raise AssertionError("tenía que avisar")
+    except RuntimeError:
+        pass
+
+
+def test_la_voz_natural_no_se_corta_por_las_comas():
+    """Cada trozo lleva su entonación: «señor» suelto, o media frase, suena a robot."""
+    assert live.split("Funcionando a pleno rendimiento, señor, y sin novedades. ¿Y usted?", True, True)[0] == "Funcionando a pleno rendimiento, señor, y sin novedades."
+    assert live.split("Que usted esté aquí hablando conmigo es, como mínimo, sospechoso", True, True)[0] is None
+    assert live.split("Porque aquí se ve un señor con el portátil abierto un 24 de diciembre por la tarde, y eso suele delatar cierto drama", True, True)[0] is None       # aún está llegando
+    long = "Porque cualquiera que a las cuatro de la tarde del veinticuatro de diciembre le pregunta a su asistente qué tal está, señor, o tiene la agenda completamente vacía o está huyendo de algo"
+    said, rest = live.split(long, True, True)
+    assert said.endswith("señor,") and rest.startswith(" o tiene la agenda")

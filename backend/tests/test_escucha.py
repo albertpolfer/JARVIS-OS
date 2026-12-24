@@ -407,16 +407,16 @@ def test_later_sentences_are_prepared_whole_and_an_interruption_cuts_them(talk, 
 
     async def scene(t, drain):
         t.rate = 24000
-        t.say("Primera frase.")
+        t.say("Esta es la primera frase.")
         t.say("Segunda frase.")
         await asyncio.sleep(.2)
-        assert asked == [("Primera frase.", False), ("Segunda frase.", True)]
+        assert asked == [("Esta es la primera frase.", False), ("Segunda frase.", True)]
         await t.hush()
         t.fresh()
         t.say("Una frase eterna.")
         await asyncio.sleep(.1)
         await t.hush()
-        t.say("Otra cosa.")
+        t.say("Ahora otra cosa distinta.")
         await asyncio.sleep(.2)
-        assert stops[2].is_set() and asked[2:] == [("Una frase eterna.", False), ("Otra cosa.", False)]
+        assert stops[2].is_set() and asked[2:] == [("Una frase eterna.", False), ("Ahora otra cosa distinta.", False)]
     talk(scene)

@@ -1,5 +1,5 @@
 /** Conversación de voz: micrófono siempre abierto mientras dura, respuesta frase a frase y posibilidad de interrumpir. Todo el audio se procesa en el PC. */
-import { useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { beat, beatOf, speech, visemes } from './face/live'
 import { api, type Call, feed, FLOAT, get, openConversation, set as setStore, toast, type Visual } from './store'
 
@@ -233,3 +233,11 @@ export function ear(e: 'hush' | 'off') { hush(); if (e === 'off') { stop(); if (
 /** Enciende o apaga la espera a «Jarvis» en el PC. Apagar cierra también la conversación. */
 export async function listen(on: boolean) { if (!on) stop(); await api(`/voice/wake/${on ? 'on' : 'off'}`, 'POST') }
 export const follow = (id: string) => { if (ws && get().current !== id) { setStore({ current: id }); void openConversation(id) } }
+
+/** El último dibujo de la conversación. Se queda a la vista aunque se siga hablando o se apague el micrófono: hasta que llega otro, se cierra o pasan tres minutos. */
+export function useDrawing(): [Visual | null, () => void] {
+  const { visual } = useVoice(), [kept, keep] = useState<Visual | null>(null)
+  useEffect(() => { if (visual) keep(visual) }, [visual])
+  useEffect(() => { if (!kept) return; const t = setTimeout(() => keep(null), 180000); return () => clearTimeout(t) }, [kept])
+  return [kept, useCallback(() => keep(null), [])]
+}

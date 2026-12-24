@@ -74,9 +74,15 @@ def deafen():
 ABBR = re.compile(r"(?:(?:^|[\s.(])(?:[^\W\d_]|sra?|dra?|uds?|n[uú]m|p[aá]g|art|aprox|ej|avda|ee|uu|min|m[aá]x|tel)|^\s*\d+)\.$", re.I)
 
 
-def split(buf, first):
-    """Saca de `buf` la siguiente parte que ya se puede decir. La primera sale antes, en la primera pausa."""
-    m = next((m for m in re.finditer(r"[.!?…:]+[»\")]*(?=\s)|\n+", buf) if not ABBR.search(buf[:m.end()])), None)
+def split(buf, first, flows=False):
+    """Saca de `buf` la siguiente parte que ya se puede decir. La primera sale antes, en la primera pausa.
+    `flows`: la voz suena mientras se genera. No gana nada partiendo por las comas, y cada corte se oye: cada trozo lleva su propia entonación."""
+    m = next((m for m in re.finditer(r"[.!?…]+[»\")]*(?=\s)|\n+" if flows else r"[.!?…:]+[»\")]*(?=\s)|\n+", buf) if not ABBR.search(buf[:m.end()])), None)
+    if flows:
+        if (m.end() if m else len(buf)) > 180:      # mientras llega el texto se espera al punto; una frase larguísima sí se parte, pero nunca dejando «señor» o «como mínimo» solos
+            c = next((c for c in re.finditer(r"[,;:](?=\s)", buf) if c.end() > 80 and re.match(r"\s[^,;:.!?…]{22}", buf[c.end():])), None)
+            m = c if c and (not m or c.end() < m.end()) else m
+        return (buf[:m.end()], buf[m.end():]) if m else (None, buf)
     if first and (c := re.search(r"[,;](?=\s)", buf)) and c.end() > 24 and (not m or c.end() < m.end()):
         m = c
     return (buf[:m.end()], buf[m.end():]) if m else (None, buf)
@@ -175,10 +181,14 @@ class Talk:
             self.state = s
             await self.send("state", value=s)
 
+    @property
+    def flows(self):
+        return bool(self.rate) and voice.flows()
+
     def say(self, text, gesture=None):
         """Pone a decir un texto. Lo largo va por partes: la primera suena antes."""
-        first = True
-        while len(text) > 60 and (p := split(text, first))[0] and p[1].strip():
+        first, flows = not self.sent and self.tts.empty(), self.flows
+        while len(text) > 60 and (p := split(text, first, flows))[0] and p[1].strip():
             self.tts.put_nowait((self.gen, p[0].strip(), gesture))
             text, first, gesture = p[1], False, None
         if voice.plain(text):
@@ -204,7 +214,7 @@ class Talk:
                     ready, stop = text in voice.CANNED, threading.Event()
                     self.halt = stop
                     # Si queda voz por sonar para rato, esta frase se prepara entera y sale a su volumen exacto; si no, empieza ya.
-                    whole = self.playing and self.until - t0 > voice.takes(text)
+                    whole = self.playing and self.until - t0 > voice.takes(text) or len(text) < 16       # «Vale.» se prepara en un suspiro
                     it = await asyncio.to_thread(voice.stream, text, self.rate, stop, whole) if self.rate and not ready else None
                     if stop.is_set():
                         if it:
@@ -709,7 +719,7 @@ class Talk:
 
     async def _slow(self, turn):
         """Si la respuesta tarda, una muletilla: el silencio parece que no ha oído."""
-        await asyncio.sleep(2)
+        await asyncio.sleep(2.4)        # casi todas las respuestas llegan antes: con 2 s se pisaba con ellas, y con 3 el silencio ya se hace largo
         if turn is self.turn and not self.sent and self.tts.empty():
             turn.say(voice.pick(voice.THINK))
 
@@ -742,7 +752,7 @@ class Talk:
                     out.append(v) if not out else out.__setitem__(-1, out[-1] + v)
                     buf += v
                     while True:
-                        part, buf = split(buf, first)
+                        part, buf = split(buf, first, self.flows)
                         if not part:
                             break
                         turn.say(part, feel)
@@ -757,7 +767,7 @@ class Talk:
                         buf, first = "", False
                     feel = v
                 elif kind == "tool":        # antes de esperar, se dice lo que ya haya
-                    if first and not buf.strip() and not self.sent and self.tts.empty():
+                    if first and not buf.strip() and not self.sent and self.tts.empty() and not v.endswith("mostrar"):       # dibujar es un momento
                         buf = voice.pick(voice.THINK)
                     turn.say(buf, feel)
                     buf, first, feel, turn.used = "", True, None, True
