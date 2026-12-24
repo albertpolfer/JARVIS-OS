@@ -46,33 +46,63 @@ Esto se resuelve en el PC, al momento y sin gastar tu plan:
 - «¿Cuánto es 12 por 12?», «abre calculadora»
 
 Lo demás lo razona Claude: comparar, redactar, investigar con fuentes, trabajar en un proyecto.
-Para hablar con un agente concreto: `@research`, `@developer`, `@systems`, `@personal`, `@project`, `@guardian`, `@analyst`.
+
+## Hablarle
+
+| Di | Qué pasa |
+|---|---|
+| «Jarvis» | Te atiende: una pregunta, y unos segundos por si sigues |
+| «Jarvis, escúchame» | Abre una conversación. Hablas sin repetir su nombre |
+| «Jarvis, silencio» | Se calla al momento. Lo que estuviera haciendo sigue |
+| «Jarvis, deja de escuchar» | Cierra el micrófono de verdad. Ya no te oye: para volver, pulsa el micrófono o Ctrl+Alt+J |
+
+El botón del micrófono enseña lo mismo en tres estados: **apagado** (tachado, rojo), **a la espera** de su nombre y **en conversación**.
+A la espera, el audio se analiza en el PC y no se guarda ni sale. Si lo apagas, sigue apagado al reiniciar.
+
+- **Interrúmpele** cuando quieras: baja la voz en cuanto empiezas y se calla al entenderte.
+- **Pídele otra cosa mientras trabaja:** contesta a lo nuevo y te cuenta lo anterior cuando lo tenga.
+- **Permisos de palabra:** si pregunta «¿Lo hago?», contesta «sí, adelante» o «no». Lo más delicado se confirma solo en la pantalla.
+- En Ajustes > Voz eliges voz, velocidad, micrófono, cuánto te atiende tras «Jarvis» y cuánto silencio aguanta una conversación.
+
+## La ventana flotante
+
+La cara muestra lo que pasa de verdad: escucha, piensa, trabaja, habla (mueve la boca con el audio que suena), se alegra, duda o avisa.
+
+- **Mover:** arrastra la cara. **Tamaño:** arrastra una esquina. Recuerda las dos cosas.
+- Al pasar el ratón salen los botones: consumo del equipo, siempre encima, centro de control y versión pequeña (esfera).
+- Los paneles aparecen cuando hacen falta: permisos, trabajos, respuesta larga, avisos.
+- Los clics en la parte transparente pasan a lo que haya detrás.
+- Atajos: Ctrl+Alt+J para hablar, Ctrl+Alt+K para escribir.
+
+## Varias cosas a la vez
+
+«Jarvis, revisa mi ordenador, investiga cómo mejorar mi proyecto y organiza las descargas» se reparte entre especialistas (Sistema, Desarrollo, Investigación, Automatización, Memoria y Seguridad) que trabajan a la vez mientras seguís hablando.
+
+- «¿Cómo van los trabajos?», «pausa la investigación», «sigue con ella», «cancela lo de Descargas», «primero el ordenador».
+- En **Centro** ves la cola, el avance y lo programado.
+- Van tres a la vez; se cambia en Ajustes > Autonomía. Si falta memoria en el PC, los nuevos esperan.
 
 ## Permisos
 
-- **Sin preguntar:** leer, buscar, calcular, apuntar tareas y recordatorios.
-- **Pregunta:** escribir archivos, commits, scripts, abrir programas, trabajos de código. Puedes dar permiso permanente a cada una en Ajustes.
-- **Pregunta siempre:** borrar, subir a un remoto, tocar servicios de Windows.
-- **Datos privados:** pregunta antes de enviar a Claude el contenido de un archivo o de tu memoria.
+En Ajustes > Autonomía eliges cuánto hace sin preguntar. Viene en **alta**:
 
-El permiso vale una vez, para ese contenido exacto, y caduca a los 30 minutos.
-JARVIS solo ve las carpetas que añadas en Ajustes > Carpetas autorizadas, y nunca archivos que parezcan guardar claves.
+- **Lo hace y lo apunta:** mirar, órdenes habituales, archivos, programas, procesos y dependencias de proyectos.
+- **Pregunta:** borrados grandes, seguridad y administrador, enviar o publicar, sistemas de clientes, instalar programas (configurable).
+- **Nunca:** leer credenciales o debilitar la seguridad de Windows.
 
-## Conversar
+Al dar un permiso puedes marcar que lo recuerde. Los recordados están en Ajustes y se retiran ahí.
+«Deshaz lo último» recupera archivos movidos, cambiados o enviados a la papelera por él. No deshace un correo enviado, un programa instalado ni un ajuste de Windows.
 
-Pulsa **Conversar** (o Ctrl+Espacio) y habla con normalidad. No hay que pulsar nada más: JARVIS sabe cuándo terminas una frase.
+## Memoria y MegaMind
 
-- **Interrúmpele** cuando quieras. Baja la voz en cuanto empiezas y se calla al entenderte. «Para» o «espera» lo callan sin más.
-- **Internet y tu PC:** pregúntale por el tiempo, noticias, un archivo, qué gasta memoria… Busca él y te lo cuenta.
-- **Permisos de palabra:** si pregunta «¿Lo hago?», contesta «sí, adelante» o «no». Lo más delicado se confirma solo en la pantalla.
-- **Tus archivos:** la primera vez de cada conversación te pide permiso para que Claude los lea. Antes, añade tus carpetas en Ajustes.
-- **Trabajos largos:** «encarga una comparativa de…». Sigue en segundo plano mientras habláis y te avisa al acabar.
-- **Para terminar:** «adiós, Jarvis», el botón, o 90 segundos de silencio. Entonces se cierra el micrófono.
+- Recuerda lo que le dices, y al acabar cada conversación guarda un resumen y lo que conviene recordar: gustos, datos, proyectos y bromas vuestras. Se apaga en Ajustes > Carácter.
+- En **Memoria** ves, corriges o borras cada recuerdo y vuelves a versiones anteriores. **Recuperar** devuelve lo borrado.
+- Todo vive en el PC. Una copia legible va a MegaMind, carpeta `12 - Memoria JARVIS`, que se sincroniza con GitHub. Lo que parezca una clave no se copia.
 
-**«Hey Jarvis»:** actívalo en Ajustes > Voz y deja abierto el micrófono del PC. Abre la conversación aunque la ventana esté en la bandeja. Se apaga al reiniciar.
+## Carácter y cerebro
 
-En Ajustes > Voz hay diez voces, cinco de hombre y cinco de mujer, y la velocidad.
-Tu voz se procesa en el PC y no se guarda; a Claude solo le llega el texto. Conversar gasta tu plan igual que escribir.
+- Ajustes > Carácter: cuánto te vacila y cómo te llama.
+- Ajustes > Cerebro: Claude con tu plan o un modelo de este PC (LM Studio u Ollama). En «Automático» pasa al del PC si Claude no está disponible. Necesitas tener uno descargado y cargado; el carácter y los permisos son los mismos.
 
 ## iPhone
 
@@ -99,7 +129,7 @@ winget install Tailscale.Tailscale
 
 Para desactivar el acceso: `scripts\remote-access.ps1 -Off`.
 
-**Límites del iPhone:** «Hey Jarvis» no funciona en el móvil y la app no trabaja en segundo plano; los avisos sí llegan.
+**Límites del iPhone:** llamarle por su nombre no funciona en el móvil y la app no trabaja en segundo plano; los avisos sí llegan.
 Con el PC apagado ves lo último y lo que escribas espera, pero JARVIS no contesta.
 
 ## Azure y Microsoft 365

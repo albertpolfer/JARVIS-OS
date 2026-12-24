@@ -13,7 +13,7 @@ flowchart LR
     R[Intenciones locales]
     T[Herramientas<br>permiso + auditoría]
     B[(SQLite + FTS5<br>Markdown)]
-    V[Conversación de voz<br>Zipformer, Silero, Supertonic]
+    V[Conversación de voz<br>FastConformer, Silero, Supertonic]
     S[Programador<br>y vigilancia]
   end
   C[Claude Code<br>con tu plan]
@@ -21,7 +21,8 @@ flowchart LR
   N --> A
   I -- Tailscale Serve, HTTPS --> A
   A --> O --> R --> T --> B
-  O -- un paso cada vez --> C
+  O -- sesión por conversación --> C
+  O -. si Claude no está .-> L[LM Studio u Ollama<br>en este PC]
   O --> T
   V --> O
   V -- sesión abierta --> C
@@ -40,30 +41,45 @@ flowchart LR
 Estados de un encargo: `pending`, `planning`, `running`, `awaiting_approval`, `completed`, `failed`, `cancelled`.
 Máximo: 8 pasos, 15 minutos (sin contar la espera de permiso) y 3 encargos a la vez. Tras un reinicio, lo que quedó a medias se marca como fallido; no se repite.
 
-## Recorrido de una conversación de voz
+## La conversación (voz y texto)
 
-1. El dispositivo envía el micrófono a `/ws/voice` en trozos de 80 ms, con cancelación de eco.
-2. `voice.Ear` detecta la voz y transcribe mientras se habla. Con 0,4 s de silencio cierra la frase; si queda a medias, espera hasta 1,3 s.
-3. `live.Talk` responde en local si puede. Si no, pregunta a una sesión de Claude Code que sigue abierta toda la charla (`--input-format stream-json`).
-4. Cada frase se sintetiza y se envía en cuanto está completa, sin esperar al resto.
-5. Si Albert habla encima, baja el volumen, se para el audio y se interrumpe a Claude, que recibe hasta dónde se le oyó.
+`mind.py` mantiene una sesión del modelo por conversación, la misma para voz y texto. `persona.py` define el carácter y se envía igual a cualquier modelo.
 
-Claude usa las herramientas del PC por `/mcp`. Esa puerta exige una clave nueva en cada conversación, rechaza navegadores y pasa por `tools.execute`.
-En voz Claude tiene búsqueda web, pero no puede abrir direcciones arbitrarias: así un texto malicioso no puede sacar datos privados por una URL.
+1. **Espera:** `voice.py` abre el micrófono del PC y busca «Jarvis» con dos oídos: el detector de palabra y la transcripción. Entiende también las órdenes de silencio y de dejar de escuchar.
+2. **Estados del micrófono:** `off`, `standby`, `active`. En `off` el flujo de audio está cerrado, no ignorado, y el estado se guarda.
+3. **Conversación:** `/ws/voice` recibe trozos de 80 ms. `live.py` separa `Talk` (la charla) de `Turn` (cada petición): una petición nueva no espera a la anterior, que se termina por detrás.
+4. **Habla:** cada frase se sintetiza y se envía en cuanto está completa, con el gesto que le toca. La boca se mueve con el audio que suena.
+
+Eventos que mueven la cara: `mode`, `mic`, `say`, `job`, `gesture`. No hay estados inventados por la interfaz.
+
+## Trabajos en paralelo
+
+`crew.py` decide quién empieza (prioridad, dependencias, carpeta libre, memoria del PC). `work.py` ejecuta cada trabajo con su propia sesión y su lista de herramientas. Cola, plan y avance están en la base de datos. Tras un reinicio, lo que estaba en cola sigue en cola.
 
 ## Módulos
 
 | Archivo en `backend/jarvis` | Qué hace |
 |---|---|
 | `main.py`, `auth.py` | API, sesión de cada dispositivo, cabeceras de seguridad |
-| `orchestrator.py`, `agents.py`, `router.py` | Encargos, agentes e intenciones locales |
-| `providers/claude.py` | Única conexión con Claude. Otro modelo se añade con `status()` y `ask()` |
-| `tools/` | Herramientas. Una nueva es una función con `@tool` y un esquema Pydantic |
-| `memory.py`, `db.py`, `events.py` | Memoria, datos y sincronización |
-| `live.py`, `voice.py` | Conversación, oído, habla y «Hey Jarvis» |
+| `router.py`, `mind.py`, `persona.py` | Respuestas locales, sesión con el modelo y carácter |
+| `live.py`, `voice.py` | Conversación, oído, habla y micrófono |
+| `crew.py`, `work.py`, `orchestrator.py` | Especialistas, cola, trabajos y encargos |
+| `gate.py`, `psast.py`, `door.py` | Qué va sin preguntar, qué se pregunta y qué nunca |
+| `undo.py` | Copias previas y marcha atrás |
+| `memory.py`, `meaning.py`, `digest.py` | Recuerdos con versiones, búsqueda por significado y resumen al acabar |
+| `vault_sync.py` | Copia a MegaMind y sincronización con GitHub |
+| `providers/claude.py`, `providers/local.py` | Los modelos. Otro se añade con el mismo contrato |
 | `scheduler.py`, `notify.py` | Programación y avisos |
 
-Los agentes no son procesos: cada uno es un papel con instrucciones y una lista cerrada de herramientas.
+| Carpeta de `frontend/src` | Qué hace |
+|---|---|
+| `face/` | Rostro de partículas en WebGL2: `rig.ts` los músculos, `live.ts` el estado, `Face.tsx` el dibujo |
+| `Presence.tsx`, `Float.tsx` | Ventana flotante y esfera |
+| `store.ts`, `voice.ts`, `mood.ts` | Datos en vivo, audio y ánimo |
+
+`desktop/src-tauri` es la ventana nativa: sin marco, transparente, y deja pasar los clics fuera de las zonas activas.
+
+**iPhone:** la misma web, por Tailscale, contra el mismo servicio. Una app nativa usaría la misma API (`/api`, `/ws`, `/ws/voice`) y la misma vinculación.
 
 ## Seguridad
 
@@ -75,7 +91,7 @@ Los agentes no son procesos: cada uno es un papel con instrucciones y una lista 
 - Las rutas se resuelven antes de comprobarlas, así que un enlace no permite salir de la carpeta.
 - Claude se lanza con `--restricted`, sin servidores MCP, sin ajustes externos y sin saltarse permisos. Se eliminan las variables `ANTHROPIC_*` y `CLAUDE*`: una clave de API tendría prioridad sobre el plan y generaría cobros.
 - Un trabajo de código puede leer y editar en su carpeta, pero no ejecutar comandos.
-- La web cargada en la app de Windows no tiene ningún permiso nativo.
+- La web cargada en la app de Windows solo puede mover, medir y fijar su propia ventana.
 
 **Lo que no cubre:** quien tenga acceso a tu usuario de Windows puede leer `data\`, que no va cifrada (usa BitLocker). Un commit ejecuta los hooks del repositorio: autoriza solo carpetas de confianza.
 
