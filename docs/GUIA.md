@@ -136,9 +136,9 @@ Copy-Item data\vuelta-2.1.0\JARVIS-b765162.exe app\JARVIS.exe -Force
 .\scripts\start.ps1
 ```
 
-Eso conserva tus datos de ahora, aunque el ensayo se hizo devolviéndolos también a los de la copia. Para eso, antes de arrancar: `.\scripts\restore.ps1 -File data\vuelta-2.1.0\jarvis-20261224-163133.zip`. Los que haya se apartan en `data\antes-de-restaurar-…`, no se borran.
+Eso conserva tus datos de ahora. Si además quieres volver a los de la copia, antes de arrancar: `.\scripts\restore.ps1 -File data\vuelta-2.1.0\jarvis-20261224-163133.zip`. Los que haya se apartan en `data\antes-de-restaurar-…`, no se borran.
 
-Para subir otra vez: `stop.ps1`, `git checkout main`, `update.ps1` y `start.ps1`.
+Para subir otra vez: `stop.ps1`, `git checkout main`, `update.ps1` y `start.ps1`, en ese orden.
 
 ## Carácter y cerebro
 
