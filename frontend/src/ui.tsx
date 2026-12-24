@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import type { TaskStatus } from './store'
@@ -56,10 +57,12 @@ export function Sheet({ open, title, onClose, children }: { open: boolean; title
     addEventListener('keydown', k)
     return () => { removeEventListener('keydown', k); (back.current as HTMLElement | null)?.focus?.() }
   }, [open])
-  return <AnimatePresence>{open && <motion.div className="veil" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} onMouseDown={e => e.target === e.currentTarget && onClose()}>
+  // Fuera de la sección que la abre: sus transiciones la encerrarían en su hueco en vez de cubrir la pantalla.
+  const home = document.querySelector('.app'), body = <AnimatePresence>{open && <motion.div className="veil" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} onMouseDown={e => e.target === e.currentTarget && onClose()}>
     <motion.div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="sheet" initial={{ y: 24 }} animate={{ y: 0 }} exit={{ y: 24 }} transition={{ duration: 0.2 }}>
       <header className="panel-h"><h2>{title}</h2><Btn kind="bare" aria-label="Cerrar" onClick={onClose}><X size={20} /></Btn></header>{children}
     </motion.div></motion.div>}</AnimatePresence>
+  return home ? createPortal(body, home) : body
 }
 
 /** Botón que pide una segunda pulsación antes de borrar. */

@@ -1,50 +1,46 @@
 # Estado
 
-Versión 2.0, a 24/12/2026. Instalada en el PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 Ti.
+Versión 2.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 Ti.
 
 ## Probado en ese PC
 
-- **Instalación** sobre la 1.x, con copia previa, y todas las pruebas automáticas.
-- **Conversación con Claude real:** la hora, al instante; con Claude, la primera palabra entre 0,6 y 3 s (5,6 s la primera vez).
-- **Voz con audio sintético:** empieza a contestar 1,5 s después de que acabes de hablar. «Silencio» lo calla en menos de 1 s y «deja de escuchar» deja el oído apagado.
-- **Tres trabajos a la vez** hasta el final, con aviso conjunto, mientras seguía contestando. Pausar, seguir y cancelar.
-- **Memoria:** recuerda un dato después de parar y arrancar.
-- **Ventana:** sin marco, transparente, siempre encima o no, mover, cambiar de tamaño (por la API de Windows, no con el ratón), recordar su sitio, esfera y centro de control. En la esquina vacía que se comprobó, el clic pasa a lo de detrás.
-- **Consumo en reposo:** servicio, de 730 a 1020 MB y 1-2 % de un núcleo; ventana, unos 120 MB y 11 % de un núcleo.
+- **Todas las pruebas automáticas**, en una copia aparte.
+- **«Deja de escuchar»** y sus variantes, con voces de prueba a volumen normal, bajo y muy bajo.
+- **Voz natural:** volumen de cada frase, tiempo hasta el primer sonido y palabras que se entienden mal.
+- **Memoria por significado** y arranque sin conexión una vez descargados los modelos.
+- **Panel:** 60 imágenes por segundo a 1920×1080. Minimizado casi no gasta.
+- **De la 2.0:** conversación con Claude real, tres trabajos a la vez, recordar tras reiniciar, ventana flotante sin marco y transparente.
 
-## Probado solo con pruebas automáticas o simulado
+## Probado solo en un navegador, simulado o con pruebas automáticas
 
-- La espera de «Jarvis» con un micrófono simulado, y que el audio se cierra de verdad.
-- El filtro que impide subir claves o publicar en un repositorio público.
-- El paso automático a un modelo local.
-- Volver a vincular la ventana si pierde su sesión.
+- Una conversación entera con el micrófono del navegador: atiende, contesta y, con «deja de escuchar», el micrófono se cierra.
+- El móvil: pantallas, aviso de «no llego al PC» y mensajes que esperan y se entregan al volver.
+- Iniciativa, uso de Claude, Misión y las órdenes a un especialista con `@`.
+- Hacer caso solo a una voz: con voces inventadas acepta la aprendida y filtra cerca de dos de cada tres frases ajenas.
 
 ## Sin probar
 
-- Tu voz por el micrófono real, el ruido de la sala y el eco de los altavoces.
-- Arrastrar y estirar con el ratón, y los atajos Ctrl+Alt+J y Ctrl+Alt+K.
-- La primera subida real de recuerdos a MegaMind. El acceso a GitHub sí funciona.
-- Órdenes largas que manejen programas ajenos, correo o agenda con esta versión.
+- Tu voz en una conversación normal, el ruido de la sala y el eco de los altavoces.
+- Arrastrar y estirar la ventana con el ratón, y los atajos Ctrl+Alt+J y Ctrl+Alt+K.
 - iPhone real y Tailscale.
+- Órdenes largas que manejen programas ajenos, correo o agenda con esta versión.
 
 ## Límites
 
-- **Modelo local:** la conexión con LM Studio y Ollama está hecha, pero en ese PC no hay ningún modelo descargado. Sin uno, si Claude no está disponible solo quedan las respuestas locales.
+- **Micrófono de casa:** llega muy flojo aunque Windows lo tiene al máximo. JARVIS lo compensa, pero de cerca acierta más.
+- **Con el micrófono apagado** no puede oír «vuelve a escuchar»: se enciende con el botón, con Ctrl+Alt+J o escribiéndole.
+- **Voces:** el modelo es francés e inglés de origen y habla español con algo de acento.
+- **Modelo local:** la conexión con LM Studio y Ollama está hecha, pero en ese PC no hay ningún modelo descargado.
 - **Deshacer** cubre archivos. No deshace correos enviados, instalaciones ni ajustes de Windows.
-- **Gasto:** cada trabajo en paralelo y cada resumen de conversación usan tu plan de Claude.
-- **iPhone:** funciona como web por Tailscale. iOS no permite llamarlo por su nombre ni trabajar en segundo plano.
-- La voz usa el procesador, no la gráfica.
+- **Uso de Claude:** se cuentan los tokens; lo que queda del plan no lo dice Claude Code.
+- **iPhone:** funciona como web por Tailscale. iOS no permite llamarlo por su nombre ni trabajar en segundo plano, y con el PC apagado no contesta.
 - La base de datos no va cifrada y la aplicación no está firmada.
 
-# Antes de la 2.0
+## Lo que queda, por orden
 
-## Versión 3 (17/12/2026)
-- **Cerebro único** (`mind.py`): una sesión de Claude por conversación, igual para voz y texto, con acceso a Gmail, Microsoft 365 (lectura), Drive, chats de Claude Code, tus notas y la web.
-- **Permisos** (`gate.py`, `psast.py`, `door.py`): PowerShell se analiza con el analizador del propio PowerShell; solo mirar pasa sin preguntar, y lo demás pregunta con una frase clara. Lo delicado se confirma solo en pantalla.
-- **Trabajos y deshacer** (`work.py`, `undo.py`): cada encargo sobre un proyecto hace copia antes y se puede deshacer con «deshaz lo último».
-- **Automejora** (`improve.py`, `docs/PROMPT-MEJORA.md`): trabaja en una copia, pasa pruebas, pide tu sí, se instala y vuelve atrás sola si no arranca. Probada de principio a fin y quitándola.
-- **Ventana flotante**: esfera de 84 px siempre encima; clic para hablar, botón derecho para escribir, Ctrl+Alt+J y Ctrl+Alt+K. Al hablar no enseña transcripción.
-- **Voz**: oído FastConformer en español (un tercio menos de fallos), respuesta en unos 1,7 s, se calla en menos de 1 s.
-- **Consumo en reposo** (medido 17/12): unos 1,0 GB de RAM entre servicio y ventana, y unos 5 % de un núcleo; la esfera dibuja 4 imágenes por segundo cuando no pasa nada.
-- **Sin probar**: micrófono y altavoz reales, eco con altavoces, agenda/Teams/borradores con Claude real, iPhone, Tailscale, PC de casa.
-Ver `docs/HOJA-DE-RUTA.md` para lo que falta.
+1. Una conversación de verdad con tu voz y los altavoces, y ajustar con lo que salga.
+2. iPhone real con Tailscale: avisos, micrófono y vuelta de la suspensión.
+3. Preparar información antes de una reunión: hoy solo consulta la agenda cuando se lo pides.
+4. Un modelo pequeño en el PC para cuando Claude no esté disponible.
+5. App nativa de iPhone, si la web se queda corta.
+6. Cifrar la base de datos y firmar la aplicación.

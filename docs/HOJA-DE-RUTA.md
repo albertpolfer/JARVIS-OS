@@ -1,4 +1,4 @@
-# Hoja de ruta de JARVIS
+# Hoja de ruta de JARVIS (histórica: lo pendiente al día está en ESTADO.md)
 
 Escrita el 17/12/2026 tras revisar proyectos parecidos. Sirve para que cualquier sesión (o JARVIS al mejorarse) retome sin repetir la búsqueda.
 
