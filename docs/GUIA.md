@@ -100,9 +100,9 @@ En Ajustes > Trato:
 | Silencio | Solo tus recordatorios y los permisos que necesite |
 | Discreto | Además, si algo va mal |
 | Normal | Además, el parte de la mañana, los encargos terminados y los fallos que se repiten |
-| Con iniciativa | Además, el cierre del día, lo que quedó a medias, un descanso, y se ofrece a hacer solo lo que le pides a menudo |
+| Con iniciativa | Además, mira tu agenda de Outlook cada mañana para avisarte antes de las reuniones, el cierre del día, lo que quedó a medias, un descanso, y se ofrece a hacer solo lo que le pides a menudo |
 
-De 23 a 8 no interrumpe; las horas se cambian ahí. Cada aviso se da una vez. No gasta tu plan.
+De 23 a 8 no interrumpe; las horas se cambian ahí. Cada aviso se da una vez. Solo gasta plan mirar la agenda: una consulta por la mañana, de lunes a viernes, y nada más que con el último nivel.
 
 ## Permisos
 

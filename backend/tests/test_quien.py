@@ -96,4 +96,4 @@ def test_conversation_ignores_the_tv(monkeypatch):
             t.ear.clip, t.ear.says = [say(hz)], words
             await t._audio(np.zeros(voice.CHUNK, np.int16).tobytes())
     asyncio.run(go())
-    assert heard == ["deja de escucharme", "qué tiempo hace"] and sent == [("partial", {"text": ""})]
+    assert heard == ["deja de escucharme", "qué tiempo hace"] and [k for k, _ in sent] == ["partial"] and "voz" in sent[0][1]["text"]

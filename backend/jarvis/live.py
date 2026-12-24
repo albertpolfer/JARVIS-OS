@@ -409,7 +409,7 @@ class Talk:
                     await self.hush()
             elif kind == "final" and text:
                 if voice.order(voice.called(text)[1]) not in ("deaf", "silence") and not await self._his(self.ear.clip):
-                    await self.send("partial", text="")
+                    await self.send("partial", text="No me suena esa voz, así que no contesto.")
                     continue
                 await self.heard(text)
             elif kind == "final":
