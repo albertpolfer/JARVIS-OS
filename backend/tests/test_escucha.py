@@ -12,7 +12,7 @@ from jarvis import live, mind, voice
     ("Jarvis.", ""), ("Yar Vis.", ""), ("Hey Darvis", ""), ("Y Arvis, silencio.", "silencio"), ("Yarvis, deja de escuchar.", "deja de escuchar"),
     ("Y Jarvis, silencio.", "silencio"), ("Oye, Arvis qué hora es.", "qué hora es"), ("¿Oye Yarvis? ¿Qué hora es?", "Qué hora es?"), ("Para Jarris.", "Para"), ("Jarvis Revisa mi ordenador", "Revisa mi ordenador"),
     ("¿Qué hora es, Jarvis?", "Qué hora es"),
-    ("Oye Jarbits, abre el navegador", "abre el navegador"), ("Hoy es Jarvis, abre", "abre"), ("Ya vis.", ""), ("Karvis, escucha.", "escucha"), ("Carvis deja de escuchar.", "deja de escuchar"), ("Hoy Jarvis abre el navegador.", "abre el navegador"),
+    ("Oye Jarbits, abre el navegador", "abre el navegador"), ("Hoy es Jarvis, abre", "abre"), ("Hoy a Jarvis abre el navegador.", "abre el navegador"), ("Ya vis.", ""), ("Karvis, escucha.", "escucha"), ("Carvis deja de escuchar.", "deja de escuchar"), ("Hoy Jarvis abre el navegador.", "abre el navegador"),
 ])
 def test_answers_to_its_name(text, rest):
     assert voice.called(text) == (True, rest)

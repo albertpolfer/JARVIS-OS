@@ -20,6 +20,12 @@ export function Float() {
   const [big, setBig] = useState(() => localStorage.getItem('jarvis.esfera') !== '1')
   const go = (b: boolean) => { localStorage.setItem('jarvis.esfera', b ? '0' : '1'); setBig(b) }
   useEffect(() => { const m = /^#vincular=([\w-]+)$/.exec(location.hash); if (m) { history.replaceState(null, '', location.pathname + location.search); void pair(m[1]).catch(() => {}) } }, [])
+  const lost = useStore(x => x.link === 'unpaired')
+  useEffect(() => {        // sin vínculo y sin código nuevo en la dirección: se lo pide a la aplicación
+    if (!lost) return
+    const t = setTimeout(() => void native('vincula').then(c => { if (typeof c === 'string') void pair(c).catch(() => {}) }), 2500)
+    return () => clearTimeout(t)
+  }, [lost])
   useEffect(() => { void native('modo', { grande: big }) }, [big])
   return big ? <Presence native={native} onCompact={() => go(false)} /> : <Orb onOpen={() => go(true)} />
 }

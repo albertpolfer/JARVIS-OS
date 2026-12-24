@@ -112,13 +112,13 @@ async def _run(task_id):
         _finish(t, "failed", str(e), error=str(e))
     except Exception as e:  # noqa: BLE001 - un fallo inesperado no puede dejar el encargo colgado
         _finish(t, "failed", "Algo ha fallado dentro de JARVIS. El detalle está en el encargo.", error=f"{type(e).__name__}: {e}")
-    if job:
-        crew.after(task_id)
     if time.time() - t0 > 20:
         with db.session() as s:
             t = s.get(db.Task, task_id)
         if t and t.status in ("completed", "failed"):
             notify.send("Encargo terminado" if t.status == "completed" else "Un encargo ha fallado", t.title, "info" if t.status == "completed" else "warning")
+    if job:
+        crew.after(task_id)         # al final: el aviso de «todo listo» va detrás del de este encargo
 
 
 def _finish(t, status, text, visual=None, private=False, error=None):

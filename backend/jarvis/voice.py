@@ -283,7 +283,7 @@ def canned(text):
 
 # El reconocedor escribe «Jarvis» de muchas maneras: yarvis, y arvis, yar vis, jarris, darvis, karvis, ya vis…
 _NAME = r"(?:(?:(?:y|j|h|g|d|k|c|q|ll|ch|sh|dj|i) ?)?[ae]r+ ?(?:[vbw]it?|ri|vy)[szc]h?|(?:y|ll|j)a ?[vb]is)"
-_AT = re.compile(rf"^(?:(?:oye|hoy(?: es)?|hey|ey|eh|ok|okay|y|a|ah|ay|hola|vale|venga|a ver|bueno|perdona|para|espera|no|buenos dias|buenas tardes|buenas noches|buenas)[ ,.!¿?¡]+)?{_NAME}\b[ ,.:;!¿?¡]*")
+_AT = re.compile(rf"^(?:(?:oye|hoy(?: es| a)?|hey|ey|eh|ok|okay|y|a|ah|ay|hola|vale|venga|a ver|bueno|perdona|para|espera|no|buenos dias|buenas tardes|buenas noches|buenas)[ ,.!¿?¡]+)?{_NAME}\b[ ,.:;!¿?¡]*")
 _END = re.compile(rf"[ ,.¿?¡!]+{_NAME}[ .!?]*$")
 SILENCE = re.compile(r"^(?:(?:vale|ok|no|oye|jarvis|por favor|ya)[ ,.]+)*(?:silencio|calla(?:te)?|chis+t?|sh+|basta|ya (?:vale|esta)|no hables(?: mas)?|deja de hablar|suficiente)(?:[ ,.]+(?:ya|jarvis|por favor|un (?:rato|momento)))*$")
 DEAF = re.compile(r"^(?:(?:vale|ok|oye|jarvis|por favor|y|ya)[ ,.]+)*(?:deja(?:me)? (?:ya )?de (?:escuchar(?:me|nos)?|oir(?:me|nos)?)|no (?:me |nos )?escuches(?: mas)?|(?:apaga|desactiva|cierra|desconecta|corta|quita)(?:te)? (?:el |la )?(?:micro(?:fono)?|escucha|oido)|deja la escucha)(?:[ ,.]+(?:ya|jarvis|por favor))*$")

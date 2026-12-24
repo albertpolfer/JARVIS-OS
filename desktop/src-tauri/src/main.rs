@@ -93,14 +93,29 @@ fn boot(app: &AppHandle) -> Result<String, String> {
     if mark.exists() {
         return Ok(base);
     }
-    // Primer arranque: código de un solo uso creado en este mismo equipo.
-    let out = python(&home).args(["pair", "--json"]).output().map_err(|e| e.to_string())?;
-    let code: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| "No he podido vincular la ventana.")?;
+    let code = code(&home)?;
     if let Some(d) = mark.parent() {
         let _ = std::fs::create_dir_all(d);
     }
     let _ = std::fs::write(&mark, "");
-    Ok(format!("{base}#vincular={}", code["code"].as_str().unwrap_or_default()))
+    Ok(format!("{base}#vincular={code}"))
+}
+
+/// Código de un solo uso, creado en este mismo equipo.
+fn code(home: &Path) -> Result<String, String> {
+    let out = python(home).args(["pair", "--json"]).output().map_err(|e| e.to_string())?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| "No he podido vincular la ventana.")?;
+    v["code"].as_str().map(str::to_string).ok_or_else(|| "No he podido vincular la ventana.".into())
+}
+
+/// La flotante ha perdido su vínculo (datos restaurados o borrados): otro código, una sola vez por arranque.
+#[tauri::command]
+async fn vincula() -> Result<String, String> {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.swap(true, Ordering::Relaxed) {
+        return Err("ya".into());
+    }
+    code(&home().ok_or("No encuentro la carpeta de JARVIS.")?)
 }
 
 fn orb_file(app: &AppHandle) -> Option<PathBuf> {
@@ -209,7 +224,7 @@ async fn ventana(window: WebviewWindow, que: String) -> Result<(), String> {
         "minimiza" => window.minimize(),
         "maximiza" => if window.is_maximized().unwrap_or(false) { window.unmaximize() } else { window.maximize() },
         "arrastra" => window.start_dragging(),
-        _ => window.hide(),
+        _ => window.destroy(), // escondida seguiría gastando; al volver a abrirla se crea de nuevo
     }
     .map_err(|e| e.to_string())
 }
@@ -354,7 +369,7 @@ fn main() {
         }).build())
         .manage(Server(Mutex::new(None)))
         .manage(Orb { at: Mutex::new(None), dragging: AtomicBool::new(false), big: AtomicBool::new(false), area: Mutex::new(None), zones: Mutex::new(vec![]), dirty: AtomicBool::new(false) })
-        .invoke_handler(tauri::generate_handler![talla, arrastra, abre, foco, modo, zonas, encima, estira, ventana])
+        .invoke_handler(tauri::generate_handler![talla, arrastra, abre, foco, modo, zonas, encima, estira, ventana, vincula])
         .setup(move |app| {
             let h = app.handle().clone();
             if let Some(v) = orb_file(&h).and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
@@ -413,9 +428,8 @@ fn main() {
         })
         .on_window_event(|w, e| match e {
             WindowEvent::CloseRequested { api, .. } => {
-                api.prevent_close(); // cerrar solo esconde; para salir, menú de la bandeja
-                if w.label() == "main" {
-                    let _ = w.hide();
+                if w.label() != "main" {
+                    api.prevent_close(); // la flotante no se cierra; para salir, menú de la bandeja
                 }
             }
             WindowEvent::Moved(_) | WindowEvent::Resized(_) if w.label() == "flota" && w.state::<Orb>().big.load(Ordering::Relaxed) => {
