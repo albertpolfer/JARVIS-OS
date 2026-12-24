@@ -53,3 +53,18 @@ def test_conflicto_no_pierde_nada(repos):
 def test_sin_git_no_hace_nada(tmp_path, monkeypatch):
     monkeypatch.setattr(vault_sync.db, "get_setting", lambda k: None)
     assert "no es un repositorio" in vault_sync.sync(tmp_path)
+
+
+def test_la_memoria_se_copia_al_vault_sin_secretos_ni_lo_reservado(api, tmp_path):
+    from jarvis import db, memory
+    memory.save(kind="preferencia", title="Café", body="Solo, sin azúcar.", share=True)
+    memory.save(kind="personal", title="Reservado", body="Esto no sale del PC.", share=False)
+    memory.save(kind="working", title="De paso", body="Temporal", share=True)
+    memory.save(kind="personal", title="Propuesto", body="Sin confirmar", share=True, status="proposed")
+    db.set_setting("cloud_private", False)
+    vault_sync.export(tmp_path)
+    d = tmp_path / vault_sync.FOLDER
+    assert not (d / "Personal.md").exists() and "Solo, sin azúcar." in (d / "Preferencias.md").read_text(encoding="utf-8")
+    before = (d / "Preferencias.md").stat().st_mtime_ns
+    vault_sync.export(tmp_path)
+    assert (d / "Preferencias.md").stat().st_mtime_ns == before       # sin cambios no se reescribe, y Git no ve nada nuevo

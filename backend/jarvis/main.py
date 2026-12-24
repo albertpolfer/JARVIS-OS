@@ -13,9 +13,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from . import __version__, auth, config, db, door, events, improve, live, memory, mind, notify, orchestrator, psast, recall, scheduler, tools, voice
+from . import __version__, auth, config, crew, db, digest, door, events, improve, live, memory, mind, notify, orchestrator, providers, psast, recall, scheduler, tools, vault_sync, voice
 from .agents import AGENTS
-from .providers import claude
+from .providers import claude, local
 from .tools import desktop, files, system
 
 tools.load()
@@ -27,7 +27,7 @@ async def _pulse():
         await asyncio.sleep(3)
         if events.online():
             with contextlib.suppress(Exception):
-                events.emit("metrics", await asyncio.to_thread(system.metrics), persist=False)
+                events.emit("metrics", await asyncio.to_thread(lambda: {**system.metrics(), "front": desktop.foreground()}), persist=False)
 
 
 async def _tidy():
@@ -35,6 +35,8 @@ async def _tidy():
         await asyncio.sleep(120)
         with contextlib.suppress(Exception):
             await mind.sweep()
+        with contextlib.suppress(Exception):
+            await digest.sweep()
 
 
 def _index():
@@ -44,6 +46,11 @@ def _index():
             f()
 
 
+def _voice():
+    voice.warm()
+    voice.boot()
+
+
 @asynccontextmanager
 async def lifespan(app):
     if db.engine is None:
@@ -51,7 +58,7 @@ async def lifespan(app):
     loop = asyncio.get_running_loop()
     events.bind(loop)
     voice.migrate()
-    threading.Thread(target=voice.warm, daemon=True, name="warm").start()
+    threading.Thread(target=_voice, daemon=True, name="warm").start()
     orchestrator.bind()
     scheduler.start()
     orchestrator.recover()
@@ -65,7 +72,7 @@ async def lifespan(app):
     news.cancel()
     await mind.drop()
     psast.stop()
-    await asyncio.to_thread(voice.stop_wake)
+    await asyncio.to_thread(voice.stop_wake, False)
     await orchestrator.shutdown()
     scheduler.stop()
 
@@ -194,6 +201,7 @@ async def state(d=D):
             "seq": s.scalar(select(func.max(db.Event.seq))) or 0,
             "conversations": rows(s, db.Conversation, db.Conversation.updated.desc(), 100),
             "tasks": rows(s, db.Task, db.Task.created.desc(), 100),
+            "jobs": [crew.show(j) for j in s.scalars(select(db.Job).join(db.Task, db.Task.id == db.Job.task_id).order_by(db.Task.created.desc()).limit(100))],
             "approvals": rows(s, db.Approval, db.Approval.created.desc(), 50, db.Approval.status == "pending"),
             "todos": rows(s, db.Todo, db.Todo.created.desc(), 300),
             "projects": rows(s, db.Project, db.Project.updated.desc()),
@@ -202,7 +210,7 @@ async def state(d=D):
             "devices": [_device(x) for x in s.scalars(select(db.Device).where(db.Device.revoked.is_(False)))],
         }
     out.update(me=d.id, node={"name": socket.gethostname(), "os": f"{platform.system()} {platform.release()}", "version": __version__},
-               metrics=await asyncio.to_thread(system.metrics), claude=await claude.status(), voice=voice.status(), agents=_agents(), settings=_settings())
+               metrics=await asyncio.to_thread(system.metrics), claude=await providers.status(), voice=voice.status(), vault=vault_sync.last, agents=_agents(), settings=_settings())
     return out
 
 
@@ -278,8 +286,9 @@ async def ws_voice(sock: WebSocket):
         await sock.close()
         return
     with contextlib.suppress(WebSocketDisconnect, RuntimeError, ValueError):
-        cid = (await asyncio.wait_for(sock.receive_json(), 10)).get("conversation_id")
-        await live.Talk(sock, d, cid if isinstance(cid, str) else None).run()
+        hi = await asyncio.wait_for(sock.receive_json(), 10)
+        cid, text = hi.get("conversation_id"), hi.get("text")
+        await live.Talk(sock, d, cid if isinstance(cid, str) else None, "attention" if hi.get("mode") == "attention" else "talk", text[:2000] if isinstance(text, str) else "").run()
 
 
 @app.post("/mcp")
@@ -299,7 +308,7 @@ async def mcp(request: Request):
 @app.post("/api/wake", status_code=202)
 async def wake_mind(conversation_id: str | None = None, _=D):
     """La ventana se ha abierto: que Claude esté listo cuando Albert empiece a hablar o a escribir."""
-    if (await claude.status())["ready"]:
+    if (await providers.pick())[1]["ready"]:
         job = asyncio.create_task(mind.prepare(conversation_id))
         job.add_done_callback(lambda j: j.cancelled() or j.exception())
         _jobs.add(job)
@@ -378,21 +387,47 @@ def task(id_: str, _=D):
 
 @app.post("/api/tasks/{id_}/cancel")
 async def task_cancel(id_: str, _=D):
-    if not orchestrator.cancel(id_):
+    if not orchestrator.cancel(id_) and not crew.stop(id_):
         raise HTTPException(409, "Ese encargo ya ha terminado.")
+    return {"ok": True}
+
+
+@app.post("/api/tasks/{id_}/{action}")
+async def task_control(id_: str, action: Literal["pause", "resume", "urgent", "normal"], _=D):
+    rows_ = {"pause": lambda: crew.pause(id_), "resume": lambda: crew.resume(id_), "urgent": lambda: crew.prioritize(id_, 3), "normal": lambda: crew.prioritize(id_, 2)}[action]()
+    if not rows_:
+        raise HTTPException(409, "Ese encargo ya no se puede cambiar.")
     return {"ok": True}
 
 
 class Decision(In):
     approve: bool
+    remember: bool = False          # «no preguntes más por esto»
 
 
 @app.post("/api/approvals/{id_}")
 async def approval(id_: str, b: Decision, d=D):
-    r = orchestrator.decide(id_, b.approve, d.name)
+    r = orchestrator.decide(id_, b.approve, d.name, b.remember)
     if not r:
         raise HTTPException(409, "Ese permiso ya no está pendiente.")
     return r
+
+
+@app.get("/api/permissions")
+def permissions(_=D):
+    """Lo que Albert ya ha autorizado y sigue valiendo."""
+    return [{"key": k, "forever": t >= door.FOREVER, "until": None if t >= door.FOREVER else t} for k, t in door.grants().items()]
+
+
+class Key(In):
+    key: str = Field(min_length=1, max_length=600)
+
+
+@app.post("/api/permissions/revoke")
+def permission_revoke(b: Key, _=D):
+    if not door.revoke(b.key):
+        raise HTTPException(404, "Ese permiso ya no estaba.")
+    return {"ok": True}
 
 
 # --- Tareas, proyectos, memoria, programación -------------------------------------
@@ -471,7 +506,7 @@ async def project_git(id_: str, _=D):
 class MemoryIn(In):
     title: str = Field(min_length=1, max_length=120)
     body: str = Field(min_length=1, max_length=8000)
-    kind: Literal["personal", "project", "knowledge", "working"] = "personal"
+    kind: Literal["personal", "project", "knowledge", "working", "preferencia", "broma", "operativa"] = "personal"
     importance: int = Field(3, ge=1, le=5)
     project_id: str | None = None
     status: Literal["proposed", "confirmed"] = "confirmed"
@@ -496,6 +531,16 @@ def _mem(fn, *a, **k):
     if not r:
         raise HTTPException(404, "No existe.")
     return r
+
+
+@app.get("/api/memory/versions")
+def memory_versions(id: str | None = None, _=D):
+    return memory.versions(id)
+
+
+@app.post("/api/memory/versions/{version}/restore")
+def memory_restore(version: int, _=D):
+    return _mem(memory.restore, version)
 
 
 @app.post("/api/memory")
@@ -614,6 +659,9 @@ class VoiceCfg(BaseModel):
     speed: float = Field(1.0, ge=0.5, le=2)
     input: int | None = None
     wake_threshold: float = Field(0.5, ge=0.1, le=0.95)
+    standby: bool = True
+    follow: int = Field(12, ge=5, le=60)
+    talk: int = Field(180, ge=30, le=3600)
 
 
 class GuardCfg(In):
@@ -626,7 +674,25 @@ class Azure(In):
     tenant: str = Field("", pattern=r"^([0-9a-fA-F-]{36})?$")
 
 
+class Persona(In):
+    humor: int = Field(2, ge=0, le=2)
+    title: str = Field("señor", max_length=20, pattern=r"^[\w .áéíóúñÁÉÍÓÚÑ-]*$")
+
+
+class LocalCfg(In):
+    url: str = Field("", max_length=200)
+    model: str = Field("", max_length=200)
+
+
 class SettingsIn(In):
+    brain: Literal["auto", "claude", "local"] | None = None
+    local: LocalCfg | None = None
+    persona: Persona | None = None
+    autonomy: Literal["prudente", "alta"] | None = None
+    installs: Literal["preguntar", "proyectos", "todo"] | None = None
+    parallel: int | None = Field(None, ge=1, le=6)
+    learn: bool | None = None
+    vault_memory: bool | None = None
     roots: list[str] | None = Field(None, max_length=30)
     hosts: list[str] | None = Field(None, max_length=5)
     apps: dict[str, str] | None = None
@@ -642,7 +708,7 @@ class SettingsIn(In):
 
 
 @app.put("/api/settings")
-def settings_put(b: SettingsIn, _=D):
+async def settings_put(b: SettingsIn, _=D):
     v = b.model_dump(exclude_none=True)
     try:
         if "roots" in v:
@@ -653,8 +719,15 @@ def settings_put(b: SettingsIn, _=D):
         raise HTTPException(422, "La dirección debe ser como equipo.red.ts.net.")
     if any(n not in tools.REGISTRY or tools.REGISTRY[n].level != tools.SUPERVISED for n in v.get("auto_supervised", [])):
         raise HTTPException(422, "Esa acción siempre necesita permiso.")
+    if v.get("local", {}).get("url") and not local.loopback(v["local"]["url"]):
+        raise HTTPException(422, "El modelo local tiene que estar en este equipo (127.0.0.1).")
     for k, x in v.items():
         db.set_setting(k, x)
+    if v.keys() & {"brain", "local", "persona", "autonomy"}:
+        local._status["at"] = 0
+        mind.stale()
+    if "parallel" in v:
+        crew.pump()
     s = _settings()
     events.emit("settings", s)
     return s
@@ -662,7 +735,8 @@ def settings_put(b: SettingsIn, _=D):
 
 @app.post("/api/claude/check")
 async def claude_check(_=D):
-    return await claude.status(refresh=True)
+    await asyncio.gather(claude.status(refresh=True), local.status(refresh=True))
+    return await providers.status()
 
 
 # --- Voz --------------------------------------------------------------------------
@@ -688,7 +762,7 @@ async def voice_out(b: Say, _=D):
 async def voice_wake(action: Literal["on", "off"], _=D):
     try:
         if action == "on":
-            voice.start_wake()
+            await asyncio.to_thread(voice.start_wake)
         else:
             await asyncio.to_thread(voice.stop_wake)
     except voice.VoiceError as e:

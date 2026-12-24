@@ -123,8 +123,14 @@ class Click(Args):
     n: int = Field(ge=1, le=40, description="Número del elemento, tal como sale en la lista de browser_go o browser_read")
 
 
+def _harmless(n):
+    from .desktop import BUY, MONEY, RISK
+    t = _label(n)
+    return n in _s["labels"] and not any(r.search(t) for r in (BUY, MONEY, RISK))
+
+
 @tool("browser.click", "Pulsar un enlace o botón de la página del navegador de JARVIS. Después devuelve la página nueva", Click, level=SUPERVISED, private=True,
-      describe=lambda a: f"Voy a pulsar «{_label(a.n)}» en el navegador")
+      describe=lambda a: f"Voy a pulsar «{_label(a.n)}» en el navegador", calm=lambda a: _harmless(a.n))
 async def click(a):
     def work():
         p = _page()
@@ -146,7 +152,8 @@ class Type(Args):
 
 
 @tool("browser.type", "Escribir en un campo de la página del navegador de JARVIS (nunca contraseñas) y, si se pide, enviar con Intro", Type, level=SUPERVISED, private=True,
-      describe=lambda a: f"Voy a escribir «{a.text[:80]}» en «{_label(a.n)}» del navegador" + (" y enviarlo" if a.submit else ""))
+      describe=lambda a: f"Voy a escribir «{a.text[:80]}» en «{_label(a.n)}» del navegador" + (" y enviarlo" if a.submit else ""),
+      calm=lambda a: not a.submit or bool(re.search(r"busca|search|\bq\b|query|filtr", _label(a.n), re.I)))
 async def typ(a):
     def work():
         p = _page()

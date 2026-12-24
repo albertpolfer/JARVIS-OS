@@ -93,6 +93,35 @@ def keep(path):
         f.write(json.dumps({"at": time.time(), "path": str(p), "copy": str(copy) if copy else None}, ensure_ascii=False) + "\n")
 
 
+def note(moves):
+    """Apunta un lote de archivos movidos para poder deshacerlo: [(qué, desde, hasta)]."""
+    DIR.mkdir(parents=True, exist_ok=True)
+    with (DIR / "files.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": time.time(), "path": "", "copy": None, "batch": moves}, ensure_ascii=False) + "\n")
+
+
+def _unbatch(moves):
+    n = kept = 0
+    for do, a, b in reversed(moves):
+        src, dst = Path(a) if a else None, Path(b)
+        try:
+            if do == "mkdir":
+                dst.rmdir()         # solo si ha quedado vacía
+                continue
+            if not dst.exists() or src and do == "move" and src.exists():
+                kept += 1
+                continue
+            if do == "copy":
+                shutil.move(str(dst), config.TRASH / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10 ** 6}-{dst.name}")
+            else:
+                src.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(dst), str(src))
+            n += 1
+        except OSError:
+            kept += do != "mkdir"
+    return f"He devuelto {n} {'elemento' if n == 1 else 'elementos'} a su sitio." + (f" {kept} no he podido, porque han cambiado después." if kept else "")
+
+
 def last_file():
     """Deshace el último cambio en un archivo suelto. Devuelve qué ha hecho."""
     log = DIR / "files.jsonl"
@@ -100,6 +129,10 @@ def last_file():
     if not lines:
         return None
     d, p = json.loads(lines[-1]), Path(json.loads(lines[-1])["path"])
+    if d.get("batch"):
+        out = _unbatch(d["batch"])
+        log.write_text("\n".join(lines[:-1]) + ("\n" if lines[:-1] else ""), "utf-8")
+        return out
     if p.is_file():
         shutil.copy2(p, config.TRASH / f"{time.strftime('%Y%m%d-%H%M%S')}-deshecho-{p.name}")
     if d["copy"]:

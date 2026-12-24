@@ -15,7 +15,7 @@ from .tools import ALWAYS, REGISTRY, SUPERVISED, NeedsApproval, ToolError, audit
 # Lo que Claude ya hace mejor con sus herramientas (archivos, Git, PowerShell, web) no se repite aquí.
 NATIVE = ["system.status", "system.processes", "azure.query", "todo.create", "todo.list", "todo.done", "reminder.create", "schedule.create", "project.list",
           "recall.search", "recall.chats", "recall.read", "memory.learn", "skill.find", "pc.open", "pc.windows", "pc.window", "pc.volume", "pc.media", "pc.brightness",
-          "screen.see", "screen.act", "browser.go", "browser.read", "browser.click", "browser.type", "browser.close", "work.start", "work.list", "work.stop", "work.undo", "self.improve", "self.rollback"]
+          "screen.see", "screen.act", "browser.go", "browser.read", "browser.click", "browser.type", "browser.close", "work.start", "work.plan", "work.list", "work.control", "work.undo", "work.progress", "files.batch", "memory.versions", "memory.restore", "self.improve", "self.rollback"]
 SHOW = {"name": "mostrar", "description": "Enseñar a Albert en pantalla una tabla (table), barras (bars) o pasos (steps) mientras lo resumes de palabra.",
         "inputSchema": {"type": "object", "required": ["type"], "properties": {
             "type": {"type": "string", "enum": ["table", "bars", "steps"]}, "title": {"type": "string"}, "unit": {"type": "string"}, "columns": {"type": "array", "items": {"type": "string"}},
@@ -23,23 +23,43 @@ SHOW = {"name": "mostrar", "description": "Enseñar a Albert en pantalla una tab
             "items": {"type": "array", "items": {"type": "object", "required": ["label"], "properties": {"label": {"type": "string"}, "value": {"type": "number"}, "detail": {"type": "string"}}}}}}}
 PERMIT = {"name": "permiso", "description": "Uso interno de Claude Code.", "inputSchema": {"type": "object", "properties": {"tool_name": {"type": "string"}, "input": {"type": "object"}, "tool_use_id": {"type": "string"}}}}
 # Si en este turno se ha leído algo de fuera (correos, webs), estas acciones se confirman: el texto leído no puede ordenarlas.
-WARY = {"work.start", "self.improve", "memory.learn", "schedule.create", "pc.open", "browser.go"}
+WARY = {"work.start", "work.plan", "files.batch", "self.improve", "memory.learn", "schedule.create", "pc.open", "browser.go"}
 doors: dict[str, "Door"] = {}
 
 
-GRANTS = 30 * 86400     # el sí a escribir en una carpeta se recuerda 30 días
+GRANTS = 30 * 86400     # un sí normal se recuerda 30 días; «no preguntes más», hasta que Albert lo quite en Ajustes
+FOREVER = 4e9
+SHORT = ("turno:",)     # estos solo valen para el encargo en el que se dan
 
 
-def _remembered():
-    """Carpetas en las que Albert ya dijo que sí a escribir, para no repetir la pregunta en cada conversación."""
+def grants():
+    """Permisos que Albert ya ha dado y siguen valiendo: {permiso: hasta cuándo}."""
     now = time.time()
-    return {k for k, t in (db.get_setting("granted") or {}).items() if now - t < GRANTS and k.startswith("escribir:")}
+    raw = db.get_setting("granted") or {}
+    return {k: t if t >= FOREVER else t + GRANTS for k, t in raw.items() if t >= FOREVER or now - t < GRANTS}
 
 
-def _remember(key):
-    now = time.time()
-    keep = {k: t for k, t in (db.get_setting("granted") or {}).items() if now - t < GRANTS}
-    db.set_setting("granted", dict(sorted({**keep, key: now}.items(), key=lambda kv: kv[1])[-50:]))
+def trust(key, forever=False):
+    """Recuerda un sí para no repetir la pregunta en cada conversación."""
+    keep = {k: t if t >= FOREVER else t - GRANTS for k, t in grants().items()}
+    keep[key] = FOREVER if forever or keep.get(key) == FOREVER else time.time()
+    db.set_setting("granted", dict(sorted(keep.items(), key=lambda kv: kv[1])[-80:]))
+    for d in doors.values():
+        d.granted.add(key)
+
+
+def revoke(key):
+    raw = db.get_setting("granted") or {}
+    if key not in raw:
+        return False
+    db.set_setting("granted", {k: t for k, t in raw.items() if k != key})
+    for d in doors.values():
+        d.granted.discard(key)
+    return True
+
+
+def high():
+    return db.get_setting("autonomy") != "prudente"
 
 
 class _Args(BaseModel):
@@ -72,11 +92,11 @@ class Hear:
 
 
 class Door:
-    def __init__(self, cwd, trusted=None, hide=()):
+    def __init__(self, cwd, trusted=None, hide=(), look=False):
         self.token = secrets.token_urlsafe(32)
-        self.cwd, self.trusted, self.hide = str(cwd), trusted, set(hide)
+        self.cwd, self.trusted, self.hide, self.look = str(cwd), trusted, set(hide), look
         self.task_id, self.hear, self.scope = None, Hear(), Free()
-        self.granted, self.seen, self.tainted = _remembered(), set(), False
+        self.granted, self.seen, self.tainted = set(grants()), set(), False
         self.asking = asyncio.Lock()        # una pregunta cada vez
         doors[self.token] = self
 
@@ -85,8 +105,9 @@ class Door:
 
     def turn(self, task_id, hear=None, scope=None):
         self.task_id, self.hear, self.scope, self.tainted = task_id, hear or Hear(), scope or Free(), False
+        self.granted = {k for k in self.granted if not k.startswith(SHORT)}
 
-    async def ask(self, text, level, tool, args, hashed=""):
+    async def ask(self, text, level, tool, args, hashed="", key=None):
         async with self.asking:
             if not self.task_id:        # Albert ha interrumpido: ya no hay a quién preguntar
                 return None
@@ -97,23 +118,25 @@ class Door:
             spoken = []
             n = NeedsApproval(_Ask(tool, level), _Args(**args) if args else _Args(), text, hashed)
             loop = asyncio.get_running_loop()
-            ap = await orchestrator.ask_permission(t, self.scope, "core", n, lambda a: spoken.append(loop.create_task(self.hear.asked(text, a))))
+            ap = await orchestrator.ask_permission(t, self.scope, "core", n, lambda a: spoken.append(loop.create_task(self.hear.asked(text, a))), key=key if level == SUPERVISED and key and not key.startswith(SHORT) else None)
             await asyncio.gather(*spoken, return_exceptions=True)
             await self.hear.answered()
             return ap
 
     async def permission(self, tool, args):
         """Respuesta para --permission-prompt-tool."""
-        v = gate.judge(tool, args, cwd=self.cwd, granted=self.granted, trusted=self.trusted, seen=self.seen)
+        v = await asyncio.to_thread(gate.judge, tool, args, cwd=self.cwd, granted=self.granted, trusted=self.trusted, seen=self.seen, high=high(), tainted=self.tainted, installs=db.get_setting("installs"))
+        if self.look and v.do == gate.ASK or self.look and v.do == gate.ALLOW and tool in ("PowerShell", "Bash") and not await asyncio.to_thread(gate.readonly, str(args.get("command", ""))):
+            v = gate.Verdict(gate.DENY, "Este especialista solo mira. Apunta el cambio en tu respuesta final para que lo decida Albert.")
         if tool == "WebFetch" or tool.startswith("mcp__claude_ai"):
             self.tainted = True
         ok = v.do == gate.ALLOW
         if v.do == gate.ASK:
-            ok = bool(await self.ask(v.text, v.level, f"claude.{tool}", args))
+            ok = bool(await self.ask(v.text, v.level, f"claude.{tool}", args, key=v.key))
             if ok and v.key:
                 self.granted.add(v.key)
-                if v.key.startswith("escribir:") and v.level == SUPERVISED:
-                    _remember(v.key)
+                if v.level == SUPERVISED and v.key.startswith(("escribir:", "instalar:")):
+                    trust(v.key)
         audit(self.task_id, "core", f"claude.{tool}", args, "ok" if ok else "denied", v.text)
         if not ok:
             return {"behavior": "deny", "message": v.text if v.do == gate.DENY else "Albert ha dicho que no. No lo intentes por otro camino."}

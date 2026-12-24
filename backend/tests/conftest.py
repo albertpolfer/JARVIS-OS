@@ -13,6 +13,7 @@ from jarvis.providers import ProviderError, claude  # noqa: E402
 
 db.init()
 db.set_setting("vault", "")
+db.set_setting("autonomy", "prudente")       # las pruebas de permisos nacieron con este nivel; el alto se prueba aparte (test_v2.py)
 recall.CHATS = __import__("pathlib").Path(os.environ["JARVIS_DATA"]) / "chats"      # las pruebas no leen los chats ni los proyectos de Albert
 work.DESK = recall.CHATS
 

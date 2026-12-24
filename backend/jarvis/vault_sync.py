@@ -8,9 +8,12 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import db, gate, notify, proc
+from . import db, gate, memory, notify, proc
 
 _warned: dict[str, float] = {}
+last = {"text": "", "at": 0.0, "ok": True}      # cómo fue la última vez, para enseñarlo
+FOLDER = "12 - Memoria JARVIS"
+TITLES = {"personal": "Personal", "project": "Proyectos", "knowledge": "Conocimiento", "preferencia": "Preferencias", "broma": "Bromas y complicidad", "operativa": "Cómo se hacen las cosas"}
 GAP = 6 * 3600      # el mismo aviso no se repite en 6 horas
 
 
@@ -20,8 +23,37 @@ def _warn(key, title, body):
         notify.send(title, body, "warning")
 
 
+def export(v):
+    """Copia los recuerdos al vault, una nota por tipo. Solo los confirmados que Albert deja compartir; nunca los temporales.
+    El original sigue en el PC: si esta carpeta se borra o GitHub no responde, no se pierde nada."""
+    with db.session() as s:
+        rows = [m.dict() for m in s.query(db.Memory).filter(db.Memory.status == "confirmed", db.Memory.kind != "working").order_by(db.Memory.created)]
+        names = dict(s.query(db.Project.id, db.Project.name).all())
+    if not db.get_setting("cloud_private"):
+        rows = [m for m in rows if m["share"]]
+    rows = [m for m in rows if not memory.SECRET.search(f"{m['title']} {m['body']}")]
+    d = Path(v) / FOLDER
+    for kind, title in TITLES.items():
+        mine, f = [m for m in rows if m["kind"] == kind], d / f"{title}.md"
+        if not mine:
+            f.unlink(missing_ok=True)
+            continue
+        text = f"---\ntipo: memoria\ntags: [jarvis, memoria]\nactualizado: {max(m['updated'] for m in mine)[:10]}\n---\n\n# {title}\n\n> Copia de la memoria de JARVIS. Se cambia hablando con él o en su panel; lo que se escriba aquí se sobrescribe.\n"
+        for m in mine:
+            text += f"\n## {m['title']}\n{m['body'].strip()}\n\n*{m['updated'][:10]}{' · ' + names[m['project_id']] if m['project_id'] in names else ''}*\n"
+        if not f.is_file() or f.read_text(encoding="utf-8") != text:
+            d.mkdir(exist_ok=True)
+            f.write_text(text, encoding="utf-8", newline="\n")
+
+
 def sync(vault=None):
     """Devuelve un texto corto con lo que ha pasado. Pensado para un hilo aparte: tarda lo que tarde la red."""
+    text = _sync(vault)
+    last.update(text=text, at=time.time(), ok="no he podido" not in text and "conflicto" not in text)
+    return text
+
+
+def _sync(vault):
     v = Path(vault or db.get_setting("vault") or "")
     if db.get_setting("vault_sync") is False:
         return "desactivado"
@@ -34,6 +66,8 @@ def sync(vault=None):
     try:
         if not g("remote").stdout.strip():
             return "el vault no tiene remoto"
+        if db.get_setting("vault_memory"):
+            export(v)
         did = []
         status = g("status", "--porcelain").stdout
         if status.strip():

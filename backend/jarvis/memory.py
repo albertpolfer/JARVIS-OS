@@ -14,12 +14,16 @@ SECRET = re.compile(
     r"|\b(clave|api[ _-]?key|secret|token|pin)\b\s*[:=]\s*\S{4,})", re.I)
 
 
+KINDS = ("personal", "project", "knowledge", "working", "preferencia", "broma", "operativa")
+
+
 class MemoryIndex(Protocol):
-    """Punto de extensión para búsqueda semántica (LanceDB u otro)."""
     def search(self, query: str, limit: int) -> list[tuple[str, float]]: ...
 
 
 class FtsIndex:
+    """Por palabras: exacto con nombres propios, siglas y códigos."""
+
     def search(self, query, limit):
         stop = {"que", "de", "la", "el", "en", "mi", "sobre", "los", "las", "un", "una", "con", "por", "para", "the", "del", "es", "y"}
         words = [w for w in re.findall(r"\w+", query.lower()) if w not in stop][:12]
@@ -33,7 +37,23 @@ class FtsIndex:
         return [(r[0], r[1]) for r in rows]
 
 
-index: MemoryIndex = FtsIndex()
+class HybridIndex:
+    """Palabras y significado a la vez. Sin el modelo de significado, funciona solo con palabras."""
+
+    def __init__(self):
+        self.words = FtsIndex()
+
+    def search(self, query, limit):
+        from . import meaning
+        found = [self.words.search(query, limit), meaning.near(query, limit)]
+        score = {}
+        for hits in found:      # se mezclan por puesto, no por nota: las dos escalas no se parecen
+            for i, (id_, _) in enumerate(hits):
+                score[id_] = score.get(id_, 0) + 1 / (20 + i)
+        return sorted(score.items(), key=lambda x: -x[1])[:limit]
+
+
+index: MemoryIndex = HybridIndex()
 
 
 def _file(m):
@@ -58,6 +78,39 @@ def _write(m):
                  f"compartir_con_claude: {str(m.share).lower()}\ncreado: {m.created}\nactualizado: {m.updated}\n---\n\n# {title}\n\n{m.body}\n", encoding="utf-8")
 
 
+def _keep(s, m, action):
+    s.add(db.MemoryVersion(memory_id=m.id, action=action, data=m.dict()))
+
+
+def versions(id_=None, limit=50):
+    """Versiones anteriores de un recuerdo, o lo último cambiado y borrado."""
+    with db.session() as s:
+        q = select(db.MemoryVersion).order_by(db.MemoryVersion.id.desc()).limit(limit)
+        return [v.dict() for v in s.scalars(q.where(db.MemoryVersion.memory_id == id_) if id_ else q)]
+
+
+def restore(version_id):
+    """Devuelve un recuerdo a como estaba. Lo que hay ahora también queda guardado."""
+    with db.session() as s:
+        v = s.get(db.MemoryVersion, version_id)
+        if not v:
+            return None
+        m = s.get(db.Memory, v.memory_id)
+        if m:
+            _keep(s, m, "update")
+            for k, x in v.data.items():
+                if k not in ("id", "created"):
+                    setattr(m, k, x)
+        else:
+            m = db.Memory(**v.data)
+            s.add(m)
+        m.updated = db.now()
+        s.flush()
+        _write(m)
+    events.emit("memory", m.dict())
+    return m.dict()
+
+
 def save(**f):
     if SECRET.search(f"{f.get('title', '')} {f.get('body', '')}"):
         raise ValueError("Parece una contraseña o una clave. No la guardo en la memoria; usa un gestor de contraseñas.")
@@ -79,6 +132,8 @@ def update(id_, **f):
             return None
         if SECRET.search(f"{f.get('title', m.title)} {f.get('body', m.body)}"):
             raise ValueError("Parece una contraseña o una clave. No la guardo en la memoria.")
+        if any(getattr(m, k) != v for k, v in f.items()):
+            _keep(s, m, "update")
         for k, v in f.items():
             setattr(m, k, v)
         m.updated = db.now()
@@ -93,6 +148,8 @@ def delete(id_):
         if not m:
             return False
         _drop(m)
+        _keep(s, m, "delete")
+        s.query(db.MemoryVector).filter(db.MemoryVector.memory_id == id_).delete()
         s.delete(m)
     events.emit("memory.deleted", {"id": id_})
     return True
@@ -114,7 +171,7 @@ def search(query="", kind=None, project_id=None, limit=20, shared_only=False, co
             q = q.where(db.Memory.status == "confirmed")
         rows = [m.dict() for m in s.scalars(q.order_by(db.Memory.updated.desc()).limit(500))]
     if score is not None:
-        rows.sort(key=lambda m: score[m["id"]] * (1 + 0.15 * m["importance"]), reverse=True)
+        rows.sort(key=lambda m: score[m["id"]] * (1 + 0.03 * m["importance"]), reverse=True)
     return rows[:limit]
 
 
@@ -150,6 +207,7 @@ def purge():
     """Borra memoria de trabajo caducada y conversaciones fuera del plazo elegido."""
     with db.session() as s:
         s.query(db.Memory).filter(db.Memory.expires.is_not(None), db.Memory.expires < db.now()).delete()
+        s.query(db.MemoryVersion).filter(db.MemoryVersion.at < (datetime.now(timezone.utc) - timedelta(days=180)).isoformat(timespec="milliseconds")).delete()
         days = db.get_setting("retention_days")
         if days:
             cut = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="milliseconds")

@@ -83,10 +83,11 @@ class Live:
     Todo lo que no es inocuo pasa antes por JARVIS (--permission-prompt-tool): decide gate.py y, si hace falta, Albert.
     """
 
-    def __init__(self, system, token, *, cwd=None, model=None, effort="low", append=False, keep=False, resume=None):
+    def __init__(self, system, token, *, cwd=None, model=None, effort="low", append=False, keep=False, resume=None, tools=TOOLS):
         self.system, self.token, self.cwd, self.model, self.effort = system, token, cwd, model, effort
-        self.append, self.keep, self.resume = append, keep, resume
+        self.append, self.keep, self.resume, self.tools = append, keep, resume, tools
         self.p = self.q = self.reader = self.session = None
+        self.lost = False       # se cerró a media conversación: mind.py abre otra con lo hablado
         self.lock, self.pending, self.cfg = asyncio.Lock(), False, None
         self.used = time.time()
 
@@ -112,7 +113,7 @@ class Live:
             self.p = await asyncio.create_subprocess_exec(
                 executable(), "-p", "--mcp-config", str(self.cfg), "--setting-sources", "", "--disable-slash-commands", *session,
                 "--permission-mode", "default", "--permission-prompt-tool", "mcp__jarvis__permiso", "--disallowedTools", CLOSED,
-                "--model", self.model or db.get_setting("voice")["model"], "--effort", self.effort, "--tools", TOOLS, "--allowedTools", "WebSearch,ToolSearch,Task,mcp__jarvis",
+                "--model", self.model or db.get_setting("voice")["model"], "--effort", self.effort, "--tools", self.tools, "--allowedTools", "WebSearch,ToolSearch,Task,mcp__jarvis",
                 "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
                 "--append-system-prompt" if self.append else "--system-prompt", self.system,
                 cwd=cwd, env=env, limit=2 ** 25, creationflags=proc.NO_WINDOW,
@@ -149,7 +150,10 @@ class Live:
         self.used = time.time()
         if self.p:
             await self._settle()
+        if self.lost and (not self.p or self.p.returncode is not None):
+            raise ProviderError("Se ha cerrado la sesión con Claude.", "lost")
         await self.start()
+        self.lost = not self.keep
         self._send({"type": "user", "message": {"role": "user", "content": text}})
         await self.p.stdin.drain()
         self.pending, searches = True, set()
@@ -159,7 +163,7 @@ class Live:
                 if d is None:
                     self.pending = False
                     raise ProviderError("Se ha cortado la conexión con Claude. ¿Lo repites?")
-                self.session = d.get("session_id") if self.keep else None
+                self.session = (d.get("session_id") or self.session) if self.keep else None
                 if d["type"] == "stream_event" and not d.get("parent_tool_use_id"):
                     e = d["event"]
                     if e["type"] == "content_block_delta" and e["delta"].get("type") == "text_delta":
