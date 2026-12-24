@@ -142,6 +142,7 @@ class Talk:
         self.tts = asyncio.Queue()
         self.sent, self.started = [], 0  # frases enviadas en este turno y cuántas han empezado a sonar
         self.playing, self.count = False, 0
+        self.until, self.halt = 0.0, None       # hasta cuándo hay voz ya enviada, y cómo cortar la que se está preparando
         self.turn: Turn | None = None
         self.behind: list[Turn] = []     # peticiones que siguen por detrás
         self.approval = None
@@ -201,7 +202,14 @@ class Talk:
                         continue
                     first, t0, turn = not self.sent, time.time(), self.turn
                     ready, stop = text in voice.CANNED, threading.Event()
-                    it = await asyncio.to_thread(voice.stream, text, self.rate, stop) if self.rate and not ready else None
+                    self.halt = stop
+                    # Si queda voz por sonar para rato, esta frase se prepara entera y sale a su volumen exacto; si no, empieza ya.
+                    whole = self.playing and self.until - t0 > voice.takes(text)
+                    it = await asyncio.to_thread(voice.stream, text, self.rate, stop, whole) if self.rate and not ready else None
+                    if stop.is_set():
+                        if it:
+                            await asyncio.to_thread(collections.deque, it, 0)
+                        continue
                     wav = None if it else await asyncio.to_thread(voice.canned if ready else voice.speak, text)
                     if gen != self.gen:
                         stop.set()
@@ -216,6 +224,7 @@ class Talk:
                         n = self.count
                         await self.sock.send_json({"type": "say", "text": text, "gen": gen, "n": n, "gesture": gesture, **({"rate": self.rate} if it else {})})
                         if wav:
+                            self._more(sound.length(wav))
                             await self.sock.send_bytes(wav)
                     if it:
                         await self._pour(it, gen, n, stop)
@@ -224,11 +233,15 @@ class Talk:
             finally:
                 self.tts.task_done()
 
+    def _more(self, seconds):
+        self.until = max(self.until, time.time()) + seconds
+
     async def _pour(self, it, gen, n, stop):
         """Manda la frase según se genera. Si Albert interrumpe, se deja de generar en el acto."""
         end = object()
         try:
             while (c := await asyncio.to_thread(next, it, end)) is not end and gen == self.gen:
+                self._more(len(c) / self.rate)
                 async with self.lock:
                     await self.sock.send_bytes(sound.pcm(c))
         except Exception as e:  # noqa: BLE001 - se corta a media frase: se oye lo que hay y se sigue con la siguiente
@@ -433,7 +446,9 @@ class Talk:
             self.turn.held = [(x, None) for x in self.sent[max(0, self.started - 1):]] + rest
             self.turn.said = " ".join(self.sent[:self.started])
         self.gen += 1
-        self.playing = False
+        self.playing, self.until = False, 0.0
+        if self.halt:
+            self.halt.set()
         await self.send("stop", gen=self.gen)
         return cut
 

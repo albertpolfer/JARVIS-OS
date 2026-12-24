@@ -389,3 +389,34 @@ def test_name_as_the_pc_heard_it(t, what):
 @pytest.mark.parametrize("t,yes", [("quiero que dejes de escuchar", True), ("deja de escuchar a tu madre", False), ("y ardía la casa", False), ("les conecta con el soporte", False)])
 def test_without_the_name(t, yes):
     assert voice.alone(t) is yes and not voice.called(t)[0]
+
+
+def test_later_sentences_are_prepared_whole_and_an_interruption_cuts_them(talk, monkeypatch):
+    """La primera empieza ya; mientras suena, las demás se preparan enteras para salir a su volumen. Si Albert interrumpe, se deja de preparar."""
+    import numpy as np
+    asked, stops = [], []
+
+    def stream(text, rate, stop=None, whole=False):
+        asked.append((text, whole))
+        stops.append(stop)
+        if "eterna" in text:
+            return None if stop.wait(3) else iter(())
+        return iter([np.zeros(rate, np.float32)] * 4)
+    monkeypatch.setattr(voice, "stream", stream)
+    monkeypatch.setattr(voice, "speak", lambda t, steps=4: asked.append((t, "reserva")) or b"wav")
+
+    async def scene(t, drain):
+        t.rate = 24000
+        t.say("Primera frase.")
+        t.say("Segunda frase.")
+        await asyncio.sleep(.2)
+        assert asked == [("Primera frase.", False), ("Segunda frase.", True)]
+        await t.hush()
+        t.fresh()
+        t.say("Una frase eterna.")
+        await asyncio.sleep(.1)
+        await t.hush()
+        t.say("Otra cosa.")
+        await asyncio.sleep(.2)
+        assert stops[2].is_set() and asked[2:] == [("Una frase eterna.", False), ("Otra cosa.", False)]
+    talk(scene)

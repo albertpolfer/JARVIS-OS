@@ -136,8 +136,13 @@ def flow(chunks, voice, rate, to, speed=1.0, gain=1.0, whole=False):
         if len(y):
             yield soft(y * gain)
     y = res(level(pace(np.zeros(rate // 50, np.float32), True), True), True)
-    if len(y):
-        yield soft(y * gain)
+    for i in range(0, len(y), to // 4):      # entera sale de golpe: a trozos, para no atascar la conexión
+        yield soft(y[i:i + to // 4] * gain)
+
+
+def length(data):
+    """Segundos de un WAV; 0 si es otra cosa."""
+    return (len(data) - 44) / max(1, int.from_bytes(data[28:32], "little")) if data[:4] == b"RIFF" else 0.0
 
 
 def pcm(x):

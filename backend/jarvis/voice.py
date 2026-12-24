@@ -285,11 +285,16 @@ def stream(text, rate, stop=None, whole=False):
 
         def go():
             with _locks["pocket"]:         # el modelo no admite dos frases a la vez
+                t0, n = time.time(), 0
                 try:
                     for c in model.generate_audio_stream(state, text, stop=stop):
                         if stop.is_set():
                             return
-                        yield c.detach().cpu().numpy()
+                        c = c.detach().cpu().numpy()
+                        n += c.size
+                        yield c
+                    if n > model.sample_rate:
+                        _m["fast"] = .7 * _m.get("fast", 2.5) + .3 * min(8.0, n / model.sample_rate / max(time.time() - t0, .05))
                 except GeneratorExit:       # nadie la escucha ya: que deje de generar
                     stop.set()
                     raise
@@ -304,6 +309,11 @@ def stream(text, rate, stop=None, whole=False):
         return None
     import itertools
     return itertools.chain([first], it)
+
+
+def takes(text):
+    """Segundos que se tarda en preparar una frase entera, con margen, según lo rápido que vaya este PC ahora."""
+    return len(text) / 13 / _m.get("fast", 2.5) * 1.3 + .2
 
 
 def migrate():
