@@ -11,7 +11,7 @@ import { active, LABEL, moodOf } from './mood'
 import { act, api, ask, BUSY, get, set, toast, unqueue, useStore, type Metrics } from './store'
 import { ago, Btn, Rich } from './ui'
 import { Show } from './Grafica'
-import { follow, hush, listen, quiet, speak, start, stop, unlock, useVoice } from './voice'
+import { follow, hush, listen, quiet, speak, start, stop, unlock, useDrawing, useVoice } from './voice'
 
 type Native = (cmd: string, args?: object) => Promise<unknown>
 const ARC = (r: number, a: number, b: number) => { const p = (t: number) => { const x = (t - 90) * Math.PI / 180; return `${(100 + r * Math.cos(x)).toFixed(2)} ${(100 + r * Math.sin(x)).toFixed(2)}` }; return `M${p(a)}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${p(b)}` }
@@ -32,7 +32,7 @@ const Panel = ({ id, title, side, children }: { id: string; title?: string; side
 const clip = (t: string, n = 150) => { const x = t.replace(/\s+/g, ' ').trim(); return x.length <= n ? x : '…' + x.slice(-n).replace(/^\S*\s/, '') }
 
 export function Presence({ native, onCompact }: { native: Native; onCompact: () => void }) {
-  const s = useStore(x => x), v = useVoice(), root = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null)
+  const s = useStore(x => x), v = useVoice(), [drawing, rub] = useDrawing(), root = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState(''), [asked, setAsked] = useState<string | null>(null), [near, setNear] = useState(false), [typing, setTyping] = useState(false)
   const [info, setInfo] = useState(() => localStorage.getItem('jarvis.info') === '1'), [top, setTop] = useState(() => localStorage.getItem('jarvis.encima') !== '0'), [hot, setHot] = useState(false), read = useRef<string | null>(null)
   const mood = moodOf(s, v), jobs = jobsOf(s), talking = v.phase !== 'idle' && !(v.phase === 'speaking' && !v.mic && !v.you), m = s.metrics
@@ -51,7 +51,7 @@ export function Presence({ native, onCompact }: { native: Native; onCompact: () 
 
   const talk = useCallback(() => { if (v.phase === 'idle') void start().catch(e => toast(e instanceof Error ? e.message : 'No he podido abrir el micrófono.')); else if (v.phase === 'speaking' && !v.mic) hush(); else stop() }, [v.phase, v.mic])
   const write = useCallback((on: boolean) => { setTyping(on); void native('foco', { on }); if (on) { void api('/wake' + (get().current ? `?conversation_id=${get().current}` : ''), 'POST').catch(() => {}); setTimeout(() => box.current?.focus(), 60) } else box.current?.blur() }, [native])
-  const close = useCallback(() => { hush(); setAsked(null); write(false) }, [write])
+  const close = useCallback(() => { hush(); rub(); setAsked(null); write(false) }, [write, rub])
   useEffect(() => {
     Object.assign(window, { jarvis: (x: string) => { if (x === 'habla') talk(); else if (x === 'escribe') write(!typing) } })
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (v.phase === 'speaking') { quiet(); hush() } else if (talking) stop(); else close() } }
@@ -72,7 +72,7 @@ export function Presence({ native, onCompact }: { native: Native; onCompact: () 
   const send = async () => {
     const t = text.trim(); if (!t) return
     const loud = !!get().settings?.voice.reply && !!s.voice?.tts; if (loud) unlock()
-    hush(); setText(''); if (box.current) box.current.style.height = 'auto'
+    hush(); rub(); setText(''); if (box.current) box.current.style.height = 'auto'
     try { const id = await ask(t); setAsked(id); read.current = loud ? id : null } catch (e) { setText(t); toast(e instanceof Error ? e.message : 'No se ha enviado.') }
   }
   // Pulsar y arrastrar son cosas distintas: solo es un clic si el ratón no se ha movido.
@@ -102,7 +102,7 @@ export function Presence({ native, onCompact }: { native: Native; onCompact: () 
     </div>
     <div className="px-panels"><AnimatePresence initial={false}>
       {s.approvals.map(a => <Panel key={a.id} id="permiso"><Permit a={a} /></Panel>)}
-      {talking && v.visual && <Panel key="visual" id="visual"><Show v={v.visual} /></Panel>}
+      {drawing && <Panel key="visual" id="visual" title="Para verlo mejor" side={<Btn kind="bare" aria-label="Quitar el dibujo" title="Quitar el dibujo" onClick={rub}><X size={14} /></Btn>}><Show v={drawing} /></Panel>}
       {(reply || working) && <Panel key="respuesta" id="respuesta" title={mine?.title} side={<Btn kind="bare" aria-label="Cerrar respuesta" onClick={close}><X size={14} /></Btn>}>
         {answer ? <><Rich text={answer.text} /><Show v={answer.data} /></> : draft?.text ? <Rich text={draft.text} /> : <Activity task={asked} max={3} bare />}</Panel>}
       {jobs.length > 0 && <Panel key="trabajos" id="trabajos" title={jobs.length === 1 ? 'En marcha' : `${jobs.length} trabajos`}><Jobs onOpen={() => void native('abre', { ir: 'centro' })} /></Panel>}
