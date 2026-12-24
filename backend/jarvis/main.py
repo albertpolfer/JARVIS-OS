@@ -9,7 +9,7 @@ import threading
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
@@ -525,6 +525,23 @@ def memory_list(q: str = "", kind: str | None = None, project_id: str | None = N
 @app.get("/api/memory/map")
 def memory_map(_=D):
     return meaning.chart()
+
+
+@app.get("/api/notes")
+def notes_list(_=D):
+    return recall.notes()
+
+
+@app.get("/api/notes/search")
+def notes_search(q: str = Query("", max_length=200), _=D):
+    return recall.find_notes(q)
+
+
+@app.get("/api/notes/read")
+def notes_read(id: str = Query(max_length=400), _=D):
+    if not (n := recall.note(id)):
+        raise HTTPException(404, "Esa nota ya no está en MegaMind.")
+    return n
 
 
 @app.get("/api/memory/export")

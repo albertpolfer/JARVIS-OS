@@ -17,6 +17,8 @@ Versión 2.1.2, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660
 
 - El micrófono del navegador con una voz grabada: atiende y, con «deja de escuchar», se cierra.
 - El móvil: pantallas, aviso de «no llego al PC» y mensajes que esperan y se entregan al volver.
+- Las notas de MegaMind en la pantalla Memoria: mapa, búsqueda y lectura, con una copia de las 155 notas.
+- El reintento cuando Claude Code tarda en arrancar.
 - Iniciativa, uso de Claude, Misión y las órdenes a un especialista con `@`.
 - Hacer caso solo a una voz, con nueve voces sintéticas en el PC: acepta siempre las frases largas de la aprendida y rechaza tres de cada cuatro ajenas. Las órdenes de menos de dos segundos pasan siempre, para no ignorar las tuyas. Falta probarlo con personas.
 
