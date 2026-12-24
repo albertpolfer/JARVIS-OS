@@ -465,3 +465,14 @@ def test_every_sentence_starts_at_the_same_volume():
         y = np.concatenate(list(sound.flow((x[i:i + 1920] for i in range(0, len(x), 1920)), "prueba-nivel", 24000, 24000)))
         out.append(20 * np.log10(np.sqrt((y[:12000] ** 2).mean())))     # el primer medio segundo, donde se notaba la bajada
     assert np.ptp(out) < 4 and abs(np.mean(out) + 19) < 2, out
+
+
+def test_calls_a_specialist_by_name(api, slow):
+    slow["open"].set()
+    for i, (text, role) in enumerate((("@Investigación compara dos teclados baratos", "research"), ("@system mira por qué va lento", "system"))):
+        b = {"text": text, "client_id": f"{i:016x}"}
+        t = api.post("/api/ask", json=b).json()
+        assert api.post("/api/ask", json=b).json()["id"] == t["id"]         # el móvil puede repetir el envío
+        assert wait(api, t["id"])["status"] == "completed"
+        with db.session() as s:
+            assert s.get(db.Job, t["id"]).role == role and not s.get(db.Task, t["id"]).prompt.startswith("@")

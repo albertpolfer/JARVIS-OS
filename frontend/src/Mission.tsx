@@ -1,91 +1,63 @@
-/** Mission Control: módulos holográficos independientes. Aparecen cuando son relevantes, se pueden mover, plegar y fijar.
- *  Todo lo que enseñan sale del estado real del backend; si no hay datos, lo dicen. */
-import { useMemo, useState, type ReactNode } from 'react'
+/** Misión: JARVIS en el centro y sus especialistas alrededor. Las líneas se encienden cuando uno trabaja de verdad; si no hay datos, lo dice. */
+import { useState, type CSSProperties } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, ArrowRight, ChevronDown, Pin } from 'lucide-react'
+import { ArrowUp, BrainCircuit, CodeXml, Cpu, Globe, ShieldCheck, WandSparkles, X, type LucideIcon } from 'lucide-react'
 import { Activity } from './Activity'
-import { Jobs, jobsOf } from './Jobs'
-import { Permit } from './Home'
-import { LABEL, moodOf } from './mood'
 import { Face } from './face/Face'
-import { act, api, BUSY, useStore } from './store'
-import { ago, Btn, Meter, STATUS } from './ui'
+import { Permit } from './Home'
+import { JobRow, Jobs, jobsOf } from './Jobs'
+import { LABEL, moodOf } from './mood'
+import { act, api, ask, BUSY, toast, useStore, type Job, type Task } from './store'
+import { ago, Btn, Panel, STATUS } from './ui'
+import { Page } from './Views'
 import { useVoice } from './voice'
 
-const KEY = 'jarvis.mision'
-type Id = 'command' | 'activity' | 'automation' | 'comms' | 'browser' | 'system' | 'memory'
-const ALL: Id[] = ['command', 'activity', 'automation', 'comms', 'browser', 'system', 'memory']
-const TITLE: Record<Id, string> = { command: 'JARVIS', activity: 'Actividad en directo', automation: 'Trabajos', comms: 'Avisos y correo', browser: 'Navegador', system: 'Equipo', memory: 'Memoria' }
-const COMMS = /gmail|outlook|teams|agenda|correo|calendar|drive|sharepoint/i
-const prefs = (): { order: Id[]; pinned: Id[]; folded: Id[] } => { try { const p = JSON.parse(localStorage.getItem(KEY) || ''); return { order: [...p.order.filter((x: Id) => ALL.includes(x)), ...ALL.filter(x => !p.order.includes(x))], pinned: p.pinned ?? [], folded: p.folded ?? [] } } catch { return { order: ALL, pinned: [], folded: [] } } }
+const TEAM: [id: string, name: string, icon: LucideIcon, x: number, y: number][] = [
+  ['research', 'Investigación', Globe, 24, 19], ['developer', 'Desarrollo', CodeXml, 76, 19], ['automation', 'Automatización', WandSparkles, 88, 52],
+  ['security', 'Seguridad', ShieldCheck, 73, 84], ['memory', 'Memoria', BrainCircuit, 27, 84], ['system', 'Sistema', Cpu, 12, 52]]
+const R = 27, ROUND = 2 * Math.PI * R
 
-function Module({ id, side, children, wide, first, last, folded, pinned, onMove, onFold, onPin }: {
-  id: Id; side?: ReactNode; children: ReactNode; wide?: boolean; first: boolean; last: boolean; folded: boolean; pinned: boolean; onMove: (d: -1 | 1) => void; onFold: () => void; onPin: () => void
-}) {
-  return <motion.section layout="position" className={`holo ${wide ? 'wide' : ''}`} initial={{ opacity: 0, y: 14, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ type: 'spring', stiffness: 260, damping: 28 }} aria-label={TITLE[id]}>
-    <header><h2>{TITLE[id]}</h2>{side}
-      <Btn kind="bare" aria-label={`Mover ${TITLE[id]} antes`} disabled={first} onClick={() => onMove(-1)}><ArrowLeft size={15} /></Btn>
-      <Btn kind="bare" aria-label={`Mover ${TITLE[id]} después`} disabled={last} onClick={() => onMove(1)}><ArrowRight size={15} /></Btn>
-      <Btn kind="bare" aria-pressed={pinned} aria-label={`${pinned ? 'Soltar' : 'Fijar'} ${TITLE[id]}`} className={pinned ? 'pinned' : ''} onClick={onPin}><Pin size={15} /></Btn>
-      <Btn kind="bare" aria-expanded={!folded} aria-label={`${folded ? 'Desplegar' : 'Plegar'} ${TITLE[id]}`} onClick={onFold}><ChevronDown size={16} style={{ transform: folded ? 'rotate(-90deg)' : 'none' }} /></Btn></header>
-    {!folded && <div className="holo-b">{children}</div>}
-  </motion.section>
+/** Del centro al especialista, con una curva suave. */
+const wire = (x: number, y: number) => { const cx = 50 + (x - 50) * .55 + (y - 50) * .12, cy = 50 + (y - 50) * .55 - (x - 50) * .12; return `M50 50Q${cx} ${cy} ${x} ${y}` }
+
+function Node({ t: [, name, Icon, x, y], live, runs, on, pick }: { t: typeof TEAM[number]; live: [Job, Task][]; runs: number; on: boolean; pick: () => void }) {
+  const [j, t] = live[0] ?? [], run = !!t && BUSY.includes(t.status) && t.status !== 'queued'
+  return <button type="button" className={`mi-n ${y < 40 ? 'sube' : ''} ${run ? 'run' : t ? 'wait' : ''} ${on ? 'on' : ''}`} style={{ left: `${x}%`, top: `${y}%` } as CSSProperties} aria-pressed={on} onClick={pick}>
+    <span className="mi-i"><svg viewBox="0 0 60 60" aria-hidden><circle cx="30" cy="30" r={R} />{run && <circle cx="30" cy="30" r={R} className={j!.progress ? 'av' : 'av sin'} style={{ strokeDasharray: `${ROUND * Math.max(.06, (j!.progress || 22) / 100)} ${ROUND}` }} />}</svg><Icon size={22} strokeWidth={1.4} aria-hidden /></span>
+    <b>{name}{live.length > 1 && <sup>{live.length}</sup>}</b><small>{t ? (run ? j!.step || t.title : STATUS[t.status]) : runs ? 'Listo' : 'Sin estrenar'}</small></button>
 }
 
 export function Mission() {
-  const s = useStore(x => x), v = useVoice(), [p, setP] = useState(prefs), [more, setMore] = useState(false)
-  const save = (n: typeof p) => { setP(n); try { localStorage.setItem(KEY, JSON.stringify(n)) } catch { /* sin espacio */ } }
-  const mood = moodOf(s, v), busy = s.tasks.filter(t => BUSY.includes(t.status)), m = s.metrics
-  const comms = useMemo(() => s.feed.filter(f => COMMS.test(f.text) || COMMS.test(f.kind === 'herramienta' ? f.text : '')).slice(-6).reverse(), [s.feed])
-  const web = useMemo(() => s.feed.filter(f => /^browser\.|navegador|^WebSearch|buscando en internet|leyendo una página/i.test(f.text)).slice(-8).reverse(), [s.feed])
-  const unread = s.notifications.filter(n => !n.read)
-  const relevant: Record<Id, boolean> = {
-    command: true, activity: s.feed.length > 0 || busy.length > 0, automation: busy.length > 0 || s.approvals.length > 0 || s.schedules.length > 0, comms: comms.length > 0 || unread.length > 0,
-    browser: web.length > 0, system: true, memory: true,
-  }
-  const shown = p.order.filter(id => relevant[id] || p.pinned.includes(id)), hidden = p.order.filter(id => !shown.includes(id))
-  const move = (id: Id, d: -1 | 1) => { const nb = shown[shown.indexOf(id) + d]; if (!nb) return; const o = [...p.order], i = o.indexOf(id), j = o.indexOf(nb); [o[i], o[j]] = [o[j], o[i]]; save({ ...p, order: o }) }
-  const toggle = (k: 'pinned' | 'folded', id: Id) => save({ ...p, [k]: p[k].includes(id) ? p[k].filter(x => x !== id) : [...p[k], id] })
-  const body = (id: Id): { node: ReactNode; side?: ReactNode; wide?: boolean } => {
-    switch (id) {
-      case 'command': return { wide: true, node: <div className="cmd">
-        <div className="cmd-core"><Face mood={mood} /><b aria-live="polite">{LABEL[mood]}</b></div>
-        <dl>
-          <div><dt>Encargos en marcha</dt><dd>{busy.length}</dd></div><div><dt>Permisos pendientes</dt><dd className={s.approvals.length ? 'hot' : ''}>{s.approvals.length}</dd></div>
-          <div><dt>Avisos sin leer</dt><dd>{unread.length}</dd></div><div><dt>Dispositivos conectados</dt><dd>{s.devices.filter(d => d.online).length}</dd></div></dl>
-        <ul className="apps" aria-label="Conectado">{[
-          [s.claude?.text ?? 'Comprobando Claude', !!s.claude?.ready], [s.node ? `${s.node.name} · ${s.node.os}` : 'Tu PC', s.link === 'online'],
-          ['Oído', !!s.voice?.stt], ['Voz', !!s.voice?.tts], ['Escucha de «Jarvis»', !!s.voice && s.voice.state !== 'off'], ['MegaMind', !!s.vault?.at && s.vault.ok]].map(([t, ok]) => <li key={String(t)} className={ok ? 'ok' : ''}>{t}</li>)}</ul>
-      </div> }
-      case 'activity': return { node: <><Activity open bare max={20} />{!s.feed.length && <p className="empty">Cuando pida algo, aquí verás cada paso que dé de verdad.</p>}</> }
-      case 'automation': return { side: <a className="tag go" href="#centro">Abrir</a>, node: <>
-        {s.approvals.map(a => <Permit key={a.id} a={a} />)}
-        <Jobs onOpen={() => { location.hash = 'centro' }} />
-        {busy.filter(t => t.status !== 'awaiting_approval' && !jobsOf(s).some(([j]) => j.task_id === t.id)).map(t => <div className="job" key={t.id}><span><b>{t.title}</b><small>{s.drafts[t.id]?.doing ?? s.logs[t.id]?.at(-1)?.text ?? STATUS[t.status]}</small></span><i className="bar" aria-hidden /><Btn kind="bare" onClick={() => act(api(`/tasks/${t.id}/cancel`, 'POST'))}>Parar</Btn></div>)}
-        {!busy.length && !s.approvals.length && <p className="empty">Nada en marcha ahora mismo.</p>}
-        {s.schedules.filter(x => x.enabled).slice(0, 3).map(x => <div className="job dim" key={x.id}><span><b>{x.title}</b><small>{x.cron ?? x.run_at ?? ''}</small></span></div>)}
-        {s.tasks.filter(t => !BUSY.includes(t.status)).slice(0, 4).map(t => <div className="job dim" key={t.id}><span><b>{t.title}</b><small>{STATUS[t.status]} · {ago(t.finished)}</small></span></div>)}</> }
-      case 'comms': return { side: <a className="tag go" href="#centro">Avisos</a>, node: <>
-        {unread.slice(0, 4).map(n => <div className="job" key={n.id}><span><b>{n.title}</b><small>{n.body}</small></span><small>{ago(n.created)}</small></div>)}
-        {comms.map(f => <div className="job dim" key={f.id}><span><b>{f.text}</b></span></div>)}
-        {!unread.length && !comms.length && <p className="empty">Sin avisos ni consultas de correo o Teams recientes.</p>}</> }
-      case 'browser': return { node: <>{web.map(f => <div className="job dim" key={f.id}><span><b>{f.text}</b><small>{new Date(f.at).toLocaleTimeString('es-ES')}{f.ms != null ? ` · ${f.ms} ms` : ''}</small></span></div>)}
-        {!web.length && <p className="empty">JARVIS no ha usado el navegador en esta sesión.</p>}</> }
-      case 'system': return { side: <a className="tag go" href="#sistemas">Abrir</a>, node: m ? <>
-        <Meter label="CPU" value={m.cpu} /><Meter label="RAM" value={m.ram} text={`${m.ram_used.toLocaleString('es-ES')} de ${m.ram_total.toLocaleString('es-ES')} GB`} />{m.gpu && <Meter label="GPU" value={m.gpu.pct} text={`${Math.round(m.gpu.pct)} %${m.gpu.temp ? `, ${m.gpu.temp} °C` : ''}`} />}<Meter label="Disco" value={m.disk} />
-        {m.battery != null && <Meter label={m.plugged ? 'Batería (cargando)' : 'Batería'} value={m.battery} />}</> : <p className="empty">Aún no hay datos del PC.</p> }
-      case 'memory': return { side: <a className="tag go" href="#memoria">Abrir</a>, node: <>
-        <small>Conversación activa</small><p>{s.conversations.find(c => c.id === s.current)?.title ?? 'Conversación nueva'}</p>
-        <small>Pendiente</small>{s.todos.filter(t => !t.done).slice(0, 4).map(t => <div className="job dim" key={t.id}><span><b>{t.title}</b><small>{t.due ?? ''}</small></span></div>)}
-        {!s.todos.some(t => !t.done) && <p className="empty">Nada pendiente.</p>}
-        <small>Últimas conversaciones</small>{s.conversations.slice(0, 3).map(c => <div className="job dim" key={c.id}><span><b>{c.title}</b><small>{ago(c.updated)}</small></span></div>)}</> }
-    }
-  }
-  return <div className="mission">
-    <header className="mission-h"><h1>Misión</h1><Btn kind="bare" aria-expanded={more} onClick={() => setMore(!more)}>{hidden.length ? `${hidden.length} ${hidden.length === 1 ? 'módulo' : 'módulos'} en reposo` : 'Todos los módulos activos'}</Btn></header>
-    <AnimatePresence initial={false}>{more && hidden.length > 0 && <motion.div className="chips" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
-      {hidden.map(id => <Btn key={id} onClick={() => toggle('pinned', id)}>{TITLE[id]}</Btn>)}</motion.div>}</AnimatePresence>
-    <div className="holo-grid"><AnimatePresence>{shown.map((id, i) => { const b = body(id); return <Module key={id} id={id} side={b.side} wide={b.wide} first={i === 0} last={i === shown.length - 1} folded={p.folded.includes(id)} pinned={p.pinned.includes(id)}
-      onMove={d => move(id, d)} onFold={() => toggle('folded', id)} onPin={() => toggle('pinned', id)}>{b.node}</Module> })}</AnimatePresence></div>
-  </div>
+  const s = useStore(x => x), v = useVoice(), [on, setOn] = useState<string | null>(null), [text, setText] = useState('')
+  const jobs = jobsOf(s), mood = moodOf(s, v), unread = s.notifications.filter(n => !n.read), who = TEAM.find(t => t[0] === on), agent = s.agents.find(a => a.id === on)
+  const loose = s.tasks.filter(t => BUSY.includes(t.status) && t.status !== 'awaiting_approval' && !jobs.some(([j]) => j.task_id === t.id))
+  const past = on ? s.jobs.filter(j => j.role === on).map(j => s.tasks.find(t => t.id === j.task_id)).filter((t): t is Task => !!t && !jobs.some(([j]) => j.task_id === t.id)).slice(0, 4) : []
+  const order = async () => { const t = text.trim(); if (!t || !on) return; setText(''); try { await ask(`@${on} ${t}`) } catch (e) { setText(t); toast(e instanceof Error ? e.message : 'No se ha enviado.') } }
+  const links: [string, boolean, string][] = [[s.claude?.ready ? 'Claude' : s.claude?.text ?? 'Comprobando Claude', !!s.claude?.ready, 'ajustes'], ['Voz', !!s.voice?.tts, 'ajustes'], [s.voice?.state === 'off' ? 'Micrófono apagado' : 'Oído', !!s.voice?.stt && s.voice.state !== 'off', 'ajustes'], ['MegaMind', !!s.vault?.at && s.vault.ok, 'memoria'], [s.node?.name ?? 'Tu PC', s.link === 'online', 'sistemas']]
+  return <Page title="Misión" side={<ul className="mi-l" aria-label="Conectado">{links.map(([t, ok, to]) => <li key={to + t} className={ok ? 'ok' : t === 'Micrófono apagado' ? 'no' : ''}><a href={'#' + to}>{t}</a></li>)}</ul>}>
+    <div className="mi">
+      <div className="mi-e">
+        <svg className="mi-h" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>{TEAM.map(([id, , , x, y]) => { const l = jobs.filter(([j]) => j.role === id), run = l.some(([, t]) => BUSY.includes(t.status) && t.status !== 'queued'); return <g key={id} className={run ? 'run' : id === on ? 'on' : ''}><path d={wire(x, y)} />{run && <path d={wire(x, y)} className="pulso-l" pathLength={100} />}</g> })}</svg>
+        <button type="button" className="mi-c" aria-label="JARVIS" onClick={() => setOn(null)}><Face mood={mood} /></button>
+        <p className="mi-s" aria-live="polite">{v.doing || LABEL[mood]}</p>
+        {TEAM.map(t => <Node key={t[0]} t={t} live={jobs.filter(([j]) => j.role === t[0])} runs={s.agents.find(a => a.id === t[0])?.runs ?? 0} on={t[0] === on} pick={() => setOn(on === t[0] ? null : t[0])} />)}
+      </div>
+      <div className="mi-d"><AnimatePresence mode="wait" initial={false}>
+        <motion.div key={on ?? 'todo'} className="mi-p" initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }} transition={{ duration: .18 }}>
+          {who && agent ? <Panel title={who[1]} side={<Btn kind="bare" aria-label="Volver a todo" onClick={() => setOn(null)}><X size={16} /></Btn>}>
+            <p className="mi-r">{agent.role[0].toUpperCase() + agent.role.slice(1)}.</p>
+            <form className="ini-orden" onSubmit={e => { e.preventDefault(); void order() }}><input value={text} onChange={e => setText(e.target.value)} aria-label={`Encargo para ${who[1]}`} placeholder={`Encárgale algo a ${who[1]}`} /><Btn kind="main" type="submit" aria-label="Enviar" disabled={!text.trim()}><ArrowUp size={18} /></Btn></form>
+            {jobs.filter(([j]) => j.role === on).map(([j, t]) => <JobRow key={t.id} j={j} t={t} onOpen={() => { location.hash = 'centro' }} />)}
+            {past.map(t => <a className="jb jb-t old" key={t.id} href="#centro"><b>{t.title}</b><small>{STATUS[t.status]}, {ago(t.finished).toLowerCase()}</small></a>)}
+            {!past.length && !jobs.some(([j]) => j.role === on) && <p className="empty">Todavía no ha hecho ningún encargo.</p>}
+          </Panel> : <>
+            {s.approvals.length > 0 && <Panel title="Necesito tu permiso">{s.approvals.map(a => <Permit key={a.id} a={a} />)}</Panel>}
+            <Panel title="En marcha" side={<a className="tag go" href="#centro">Ver todo</a>}><Jobs past={3} onOpen={() => { location.hash = 'centro' }} />
+              {loose.map(t => <div className="job" key={t.id}><span><b>{t.title}</b><small>{s.drafts[t.id]?.doing ?? s.logs[t.id]?.at(-1)?.text ?? STATUS[t.status]}</small></span><i className="bar" aria-hidden /><Btn kind="bare" onClick={() => act(api(`/tasks/${t.id}/cancel`, 'POST'))}>Parar</Btn></div>)}
+              {!jobs.length && !loose.length && <p className="empty">Nada ahora mismo. Pídeme varias cosas a la vez y las reparto.</p>}</Panel>
+            {s.feed.length > 0 && <Panel title="Paso a paso"><Activity bare max={7} /></Panel>}
+            {unread.length > 0 && <Panel title="Avisos" side={<a className="tag go" href="#centro">{unread.length > 3 ? `Ver los ${unread.length}` : 'Ver'}</a>}>{unread.slice(0, 3).map(n => <div className="job dim" key={n.id}><span><b>{n.title}</b><small>{n.body}</small></span><small>{ago(n.created)}</small></div>)}</Panel>}</>}
+        </motion.div></AnimatePresence></div>
+    </div>
+  </Page>
 }

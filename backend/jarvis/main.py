@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from . import __version__, auth, checks, config, crew, db, digest, door, events, improve, live, meaning, memory, mind, notify, orchestrator, providers, psast, quien, recall, scheduler, sound, tools, vault_sync, voice
+from . import __version__, auth, checks, config, crew, db, digest, door, events, improve, live, meaning, memory, mind, notify, orchestrator, providers, psast, quien, recall, router, scheduler, sound, tools, vault_sync, voice
 from .agents import AGENTS
 from .providers import claude, local
 from .tools import desktop, files, system
@@ -328,6 +328,14 @@ class Ask(In):
 async def ask(b: Ask, d=D):
     if not b.text.strip():
         raise HTTPException(422, "Escribe algo.")
+    if m := re.match(r"@(\w+)[\s,:]+(\S.*)", b.text.strip(), re.S):     # «@investigacion mira…» o «@research …»: directo a ese especialista
+        who = router.norm(m[1])
+        if role := next((k for k, r in crew.ROLES.items() if who in (k, router.norm(r.name))), None):
+            with db.session() as s:
+                if b.client_id and (t := s.get(db.Task, b.client_id)):
+                    return t.dict()
+            from . import work
+            return work.launch(m[2], origin=d.name, conversation=b.conversation_id, role=role, id_=b.client_id)
     return orchestrator.submit(b.text.strip(), b.conversation_id, d.name, b.client_id, b.project_id)
 
 

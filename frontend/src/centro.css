@@ -62,8 +62,8 @@ main { padding: 14px clamp(18px, 3vw, 54px) 34px 12px; scrollbar-gutter: stable;
 .scroll { border: 0; border-radius: 16px; background: rgba(120, 165, 220, .05) } th { background: #0d1626; color: var(--dim); font-weight: 400 } th, td { border-color: rgba(140, 175, 220, .08) } tr:last-child td { border: 0 }
 .meter i { height: 3px; border-radius: 3px; overflow: hidden } .meter em { border-radius: 3px; box-shadow: 0 0 10px var(--tono) } .meter b { font-weight: 400; font-variant-numeric: tabular-nums }
 .agents { border: 0; gap: 10px } .agent { border: 0; border-radius: 24px; background: radial-gradient(120% 130% at 0 0, var(--velo2), transparent 62%); transition: background .25s, transform .25s } .agent:hover { background: radial-gradient(140% 150% at 0 0, color-mix(in srgb, var(--tono) 22%, transparent), transparent 70%); transform: translateY(-2px) } .agent.on { background: radial-gradient(150% 170% at 0 0, color-mix(in srgb, var(--tono) 30%, transparent), var(--velo) 75%) }
-.holo { border-radius: 26px; background: radial-gradient(130% 120% at 0 0, var(--velo2), var(--velo) 55%, transparent 100%); box-shadow: none; backdrop-filter: none } .holo:hover { box-shadow: none } .holo::before { display: none } .holo header { padding: 14px 12px 6px 20px } .holo header h2 { font-size: 16px; font-weight: 400; letter-spacing: 0; text-transform: none } .holo header .btn { opacity: 0; transition: opacity .2s } .holo:hover header .btn, .holo header .btn:focus-visible, .holo header .btn.pinned { opacity: 1 } .holo-b { padding: 4px 20px 20px } .mission { max-width: none; gap: 24px }
-.cmd-core .rostro { position: absolute; inset: 0 } .apps li { border: 0; background: var(--velo2) } .job .bar { background: linear-gradient(90deg, transparent, var(--tono), transparent); background-size: 200% 100% }
+
+.apps li { border: 0; background: var(--velo2) } .job .bar { background: linear-gradient(90deg, transparent, var(--tono), transparent); background-size: 200% 100% }
 .permit, .app .permit { border: 0; border-radius: 20px; padding: 16px 18px; background: linear-gradient(135deg, rgba(255, 185, 87, .2), rgba(255, 185, 87, .06)); box-shadow: none }
 .act-h { letter-spacing: 0; text-transform: none; font-size: 13px } .act { border: 0 }
 .talk { border: 0 } .msg.user { border: 0; border-radius: 20px 20px 5px 20px; background: var(--velo2) } .msg.assistant { font-weight: 350 } .rich pre { border: 0; border-radius: 14px; background: rgba(2, 6, 13, .7) } .home { padding-bottom: 6px } .home-f .row { padding-left: 0; margin: 0 }
@@ -81,7 +81,7 @@ main { padding: 14px clamp(18px, 3vw, 54px) 34px 12px; scrollbar-gutter: stable;
   .ini { height: auto; display: flex; flex-direction: column; gap: 30px; padding-bottom: 30px } .ini-centro { order: -1; height: calc(100dvh - 150px - var(--safe-t) - var(--safe-b)); padding-bottom: 8px } .ini-lado { padding: 0; gap: 28px } #reloj { display: none } .ini-dice { font-size: 17px; max-height: 26dvh; overflow: auto } .ini-apps { grid-template-columns: repeat(6, 1fr) } .blo > header { cursor: default; touch-action: auto; pointer-events: none } .blo > header > * { pointer-events: auto; opacity: 1 !important }
   .sheet { border-radius: 28px 28px 0 0 } .home { padding-bottom: 0 }
 }
-@media (hover: none) { .holo header .btn { opacity: 1 } }
+@media (hover: none) {}
 
 /* --- Memoria como cielo --- */
 .cielo { display: block; width: 100%; height: min(62vh, 640px); touch-action: pan-y; cursor: grab } .cielo-m { display: flex; justify-content: flex-end; margin-bottom: -46px; position: relative; z-index: 1 }
@@ -100,3 +100,23 @@ main { padding: 14px clamp(18px, 3vw, 54px) 34px 12px; scrollbar-gutter: stable;
 @media (min-width: 701px) { main.escena-view:has(> .corte) { display: flex; flex-direction: column } .escena-view > .corte { flex: none; margin: 8px 0 0 } .escena-view:has(> .corte) > .view { flex: 1; min-height: 0; height: auto } }
 @media (max-width: 700px) { .corte { font-size: 13.5px; flex-wrap: nowrap; padding: 10px 12px; margin: 4px 0 8px } .corte > span { min-width: 0 !important } .corte + .view { margin-top: -76px } }
 @media (max-width: 860px) { .home:not(.talking) .home-h h1 { font-size: 21px } .home:not(.typing, .talking) { grid-template-rows: auto clamp(130px, 23dvh, 210px) auto minmax(0, 1fr) } }
+
+/* --- Misión: el equipo de JARVIS como un sistema solar --- */
+.mi { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: clamp(24px, 3vw, 56px); align-items: start }
+.mi-e { position: relative; width: 100%; height: min(74vh, 720px); min-height: 460px } .mi-h { position: absolute; inset: 0; width: 100%; height: 100% }
+.mi-h path { fill: none; stroke: var(--tono); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .16; transition: opacity .4s } .mi-h .on path { opacity: .5 } .mi-h .run path { opacity: .38 }
+.mi-h .pulso-l { stroke: #fff; stroke-width: 2.4; stroke-linecap: round; opacity: .95 !important; stroke-dasharray: 7 93; animation: corre 2.2s linear infinite; filter: drop-shadow(0 0 5px var(--tono)) } @keyframes corre { from { stroke-dashoffset: 7 } to { stroke-dashoffset: -93 } }
+.mi-c { position: absolute; left: 50%; top: 50%; width: min(40%, 330px); aspect-ratio: 1; translate: -50% -54%; border: 0; background: radial-gradient(closest-side, #050a14 45%, transparent); padding: 0; cursor: pointer } .mi-c .rostro { position: absolute; inset: 0; mask-image: radial-gradient(closest-side, #000 78%, transparent) }
+.mi-s { position: absolute; left: 50%; top: calc(50% + min(17%, 150px)); translate: -50% 0; font-weight: 300; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis }
+.mi-n { position: absolute; translate: -50% -32px; width: 170px; display: grid; justify-items: center; gap: 3px; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; text-align: center } .mi-n b { font-weight: 400; margin-top: 6px } .mi-n sup { margin-left: 5px; color: var(--tono) }
+.mi-n small { color: var(--dim); font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.mi-i { position: relative; width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle, #0b1526 55%, #070d18); color: var(--dim); transition: color .3s, box-shadow .3s } .mi-i svg:first-child { position: absolute; inset: 0; rotate: -90deg } .mi-i svg:first-child circle { fill: none; stroke: var(--tono); stroke-width: 1; opacity: .3 } .mi-i svg:first-child .av { stroke-width: 2.6; stroke-linecap: round; opacity: 1; transition: stroke-dasharray .6s } .mi-i svg:first-child .sin { transform-origin: 30px 30px; animation: gira 1.6s linear infinite }
+.mi-n:is(:hover, :focus-visible, .on) .mi-i { color: var(--ice); box-shadow: 0 0 34px color-mix(in srgb, var(--tono) 30%, transparent) } .mi-n.run .mi-i { color: #fff; box-shadow: 0 0 44px color-mix(in srgb, var(--tono) 45%, transparent) } .mi-n.run small { color: var(--ice) } .mi-n.wait .mi-i { color: var(--amber, #ffc861) } .mi-n:focus-visible { outline: none }
+.mi-p { display: grid; gap: 30px } .mi-r { color: var(--dim); padding: 4px 0 14px } .mi-p a.jb { text-decoration: none; color: inherit }
+.mi-l { display: flex; flex-wrap: wrap; gap: 6px 20px; list-style: none; padding: 0; margin: 0; font-size: 14px } .mi-l a { color: var(--dim); text-decoration: none } .mi-l .ok a { color: var(--ink) } .mi-l li::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 8px 2px 0; border-radius: 50%; background: var(--hot) } .mi-l .ok::before { background: #62e6b2; box-shadow: 0 0 8px #62e6b2 }
+@media (max-width: 1100px) { .mi { grid-template-columns: minmax(0, 1fr) } .mi-e { height: min(66vh, 620px) } }
+@media (max-width: 700px) { .mi-e { height: 118vw; min-height: 420px } .mi-n { width: 104px } .mi-n b { font-size: 14px } .mi-n small { font-size: 12px; -webkit-line-clamp: 1 } .mi-i { width: 52px; height: 52px } .mi-l { gap: 4px 14px } }
+@media (prefers-reduced-motion: reduce) { .pulso-l, .mi-i svg:first-child .sin { animation: none } }
+.ini-falta { color: var(--amber, #ffc861); font-size: 14px; text-decoration: none }
+.mi-n.sube { translate: -50% calc(-100% + 32px) } .mi-n.sube > * { order: 1 } .mi-n.sube small { order: 2; margin-bottom: 8px } .mi-n.sube .mi-i { order: 3 }
+.mi-l .no::before { background: var(--dim); opacity: .6 }

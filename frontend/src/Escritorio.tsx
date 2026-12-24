@@ -91,7 +91,7 @@ export function Escritorio() {
     </div>
     <div className="ini-centro">
       <div className="ini-escena"><Anillo m={m} now={now} marks={marks} /><Face mood={mood} /></div>
-      <div className="ini-voz"><Onda on={v.phase === 'listening' || v.phase === 'speaking'} /><p className="ini-estado" aria-live="polite">{v.doing || (mood === 'muted' ? 'Escríbeme, o pulsa para hablar' : LABEL[mood])}</p></div>
+      <div className="ini-voz"><Onda on={v.phase === 'listening' || v.phase === 'speaking'} /><p className="ini-estado" aria-live="polite">{v.doing || (mood === 'muted' ? 'Escríbeme, o pulsa para hablar' : LABEL[mood])}</p>{s.link === 'online' && s.claude && !s.claude.ready && <a className="ini-falta" href="#ajustes">{s.claude.text}</a>}</div>
       {say ? <p className="ini-dice">{say.length > 260 ? say.slice(0, 260).replace(/\s\S*$/, '') + '…' : say}</p> : v.you ? <p className="ini-dice tu">{v.you}</p> : null}
       <form className="ini-orden" onSubmit={e => { e.preventDefault(); void send() }}>
         <input value={text} onChange={e => setText(e.target.value)} aria-label="Mensaje para JARVIS" placeholder="Pídeme lo que quieras" />
@@ -102,7 +102,7 @@ export function Escritorio() {
     <div className="ini-lado der">
       <AnimatePresence initial={false}>
         {visual && <Bloque key="visual" id="visual" title="Para verlo mejor" side={<a href="#conversacion">Conversación</a>} {...w}><Show v={visual} /></Bloque>}
-        <Bloque key="reciente" id="reciente" title="Lo que he hecho" n={1} {...w}>{s.feed.length ? <Activity bare max={visual ? 4 : 7} /> : <ul className="ini-lista">{s.tasks.filter(t => !BUSY.includes(t.status) && t.title !== TITLE).slice(0, 5).map(t => <li key={t.id}><span>{t.title}<small>{STATUS[t.status]}, {ago(t.finished).toLowerCase()}</small></span></li>)}{!s.tasks.length && <li className="empty">Aún nada. Pídeme algo.</li>}</ul>}</Bloque>
+        <Bloque key="reciente" id="reciente" title="Lo que he hecho" n={1} {...w}>{s.feed.length ? <Activity bare max={visual ? 4 : 7} /> : <ul className="ini-lista">{s.tasks.filter(t => !BUSY.includes(t.status) && t.status !== 'paused' && t.title !== TITLE).slice(0, 5).map(t => <li key={t.id}><span>{t.title}<small>{STATUS[t.status]}, {ago(t.finished).toLowerCase()}</small></span></li>)}{!s.tasks.length && <li className="empty">Aún nada. Pídeme algo.</li>}</ul>}</Bloque>
       </AnimatePresence>
       <Bloque id="apps" title="Abrir" side={Object.values(pos).some(p => p.x || p.y) && <Btn kind="bare" title="Devolver cada grupo a su sitio" onClick={() => { setPos({}); save(POS, {}) }}><RotateCcw size={13} aria-hidden /> Recolocar</Btn>} n={2} {...w}><div className="ini-apps">{APPS.map(([id, n, I]) => <button type="button" key={id} disabled={s.link !== 'online'} onClick={() => open(id)}><I size={21} strokeWidth={1.5} aria-hidden /><span>{n}</span></button>)}</div></Bloque>
     </div>

@@ -7,7 +7,7 @@ import { Show } from './Grafica'
 import { Permit } from './Home'
 import { Jobs, jobsOf } from './Jobs'
 
-const Page = ({ title, side, children }: { title: string; side?: ReactNode; children: ReactNode }) => <div className="page"><header><h1>{title}</h1>{side}</header>{children}</div>
+export const Page = ({ title, side, children }: { title: string; side?: ReactNode; children: ReactNode }) => <div className="page"><header><h1>{title}</h1>{side}</header>{children}</div>
 const tone = (s: Task['status']) => s === 'completed' ? 'good' : s === 'failed' ? 'bad' : s === 'awaiting_approval' ? 'ask2' : s === 'cancelled' ? '' : 'go'
 const data = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string> }
 const DOW: Record<string, string> = { '*': 'Cada día', 'mon-fri': 'De lunes a viernes', mon: 'Cada lunes', tue: 'Cada martes', wed: 'Cada miércoles', thu: 'Cada jueves', fri: 'Cada viernes', sat: 'Cada sábado', sun: 'Cada domingo' }
@@ -87,8 +87,8 @@ export function Agents() {
   return <Page title="Agentes">
     <div className="agents">{s.agents.map(x => { const b = s.tasks.find(t => t.agent === x.id && BUSY.includes(t.status)); return <button type="button" key={x.id} className={`agent ${x.id === on ? 'on' : ''}`} aria-pressed={x.id === on} onClick={() => setOn(x.id)}>
       <strong>{x.name}</strong><span>{x.role}</span><small style={b ? { color: 'var(--cyan)' } : undefined}>{b ? b.title : x.runs ? `${x.runs} ${x.runs === 1 ? 'acción' : 'acciones'}. Última: ${ago(x.last).toLowerCase()}` : 'Sin actividad todavía'}</small></button> })}</div>
-    {a && <div className="cols"><Panel title={`Qué puede usar ${a.name}`}><p style={{ padding: '10px 0' }}>{a.instructions}</p>{a.tools.map(t => <div className="row" key={t.name}><span>{t.description}<small>{t.name}{t.execution === 'cloud' ? ', con Claude' : ''}</small></span><span className={`tag ${t.level === 'auto' ? 'good' : 'ask2'}`}>{LEVEL[t.level]}</span></div>)}</Panel>
-      <Panel title="Historial">{hist.map(h => <div className="row" key={h.id}><span>{h.tool}<small>{h.detail || `${h.ms} ms`}</small></span><span className={`tag ${h.outcome === 'ok' ? 'good' : 'bad'}`}>{{ ok: 'Hecho', error: 'Error', denied: 'Bloqueado' }[h.outcome]}</span><span className="tag">{ago(h.at)}</span></div>)}{!hist.length && <Empty>Todavía no ha trabajado. Puedes llamarlo escribiendo @{a.id} y lo que necesitas.</Empty>}</Panel></div>}
+    {a && <div className="cols"><Panel title={`Qué puede usar ${a.name}`}><p style={{ padding: '10px 0' }}>{a.instructions}</p>{a.tools.map(t => <div className="row" key={t.name}><span>{t.description.split(/[:.] /)[0]}{t.execution === 'cloud' && <small>Con Claude</small>}</span><span className={`tag ${t.level === 'auto' ? 'good' : 'ask2'}`}>{LEVEL[t.level]}</span></div>)}</Panel>
+      <Panel title="Historial">{hist.map(h => <div className="row" key={h.id}><span>{h.tool}<small>{h.detail || `${h.ms} ms`}</small></span><span className={`tag ${h.outcome === 'ok' ? 'good' : 'bad'}`}>{{ ok: 'Hecho', error: 'Error', denied: 'Bloqueado' }[h.outcome]}</span><span className="tag">{ago(h.at)}</span></div>)}{!hist.length && <Empty>Todavía no ha trabajado.{a.id !== 'core' && ` Llámalo escribiendo @${a.name.toLowerCase()} y lo que necesitas.`}</Empty>}</Panel></div>}
   </Page>
 }
 
