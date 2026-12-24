@@ -4,9 +4,12 @@ Cada 10 minutos y al arrancar. Nunca fuerza nada: si hay un conflicto lo deja co
 No sube archivos que parezcan credenciales (las mismas reglas que usa el portero).
 """
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
+
+import httpx
 
 from . import db, gate, memory, notify, proc
 
@@ -53,6 +56,22 @@ def sync(vault=None):
     return text
 
 
+def _has_key(g, path):
+    """¿Lo que se añade a esta nota lleva una clave?"""
+    return any(memory.KEY.search(x[1:]) for x in g("diff", "--cached", "-U0", "--", path).stdout.splitlines() if x[:1] == "+" and x[:3] != "+++")
+
+
+def _public(url):
+    """¿Puede verlo cualquiera en GitHub? Se pregunta sin sesión. Si no hay respuesta, no se da por público: el envío fallaría igual sin red."""
+    m = re.search(r"github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
+    if not m:
+        return False
+    try:
+        return httpx.get(f"https://api.github.com/repos/{m[1]}", timeout=15, headers={"User-Agent": "jarvis"}).json().get("private") is False
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
+
+
 def _sync(vault):
     v = Path(vault or db.get_setting("vault") or "")
     if db.get_setting("vault_sync") is False:
@@ -72,10 +91,11 @@ def _sync(vault):
         status = g("status", "--porcelain").stdout
         if status.strip():
             g("add", "-A")
-            for line in status.splitlines():
-                path = line[3:].strip().strip('"').split(" -> ")[-1]
-                if gate.SECRET.search(path):
-                    g("reset", "-q", "--", path)
+            held = [p for p in g("diff", "--cached", "--name-only", "-z", "--no-renames").stdout.split("\0") if p and (gate.SECRET.search(p) or _has_key(g, p))]
+            for path in held:
+                g("reset", "-q", "--", path)
+            if held:
+                _warn("clave", "No he subido una nota", f"{held[0]} parece guardar una clave. Se queda solo en este PC; quítala y se subirá sola.")
             if g("diff", "--cached", "--quiet").returncode:
                 n = len(g("diff", "--cached", "--name-only").stdout.split())
                 c = g("-c", "user.name=JARVIS", "-c", "user.email=jarvis@localhost", "commit", "-q", "-m", f"Notas de JARVIS: {n} {'archivo' if n == 1 else 'archivos'}")
@@ -87,6 +107,9 @@ def _sync(vault):
             g("rebase", "--abort")
             _warn("conflicto", "Las notas tienen un conflicto", "Hay cambios distintos aquí y en GitHub. No he tocado nada; hay que resolverlo a mano en el vault.")
             return "conflicto al traer cambios; no se ha tocado nada"
+        if _public(g("remote", "get-url", "origin").stdout.strip()):
+            _warn("publico", "No subo las notas", "El repositorio de tus notas es público en GitHub. Hazlo privado y seguiré.")
+            return "no he podido subir: el repositorio es público"
         ahead = g("rev-list", "--count", "@{u}..HEAD").stdout.strip()
         if ahead and ahead != "0":
             s = g("push", "-q")

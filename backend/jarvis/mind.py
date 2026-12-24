@@ -58,7 +58,7 @@ def persona():
         "mcp__claude_ai_Microsoft_365__outlook_email_search, mcp__claude_ai_Microsoft_365__outlook_calendar_search, mcp__claude_ai_Microsoft_365__teams_list_chats. Agenda del trabajo: Outlook. "
         "Lo que habéis hablado o apuntado alguna vez: recall_search, siempre antes de decir que no lo sabes. PC y archivos: PowerShell, Read, Grep. Mover, copiar, renombrar o borrar archivos: files_batch, que se puede deshacer; nunca Remove-Item ni Move-Item. Abrir programas, carpetas o webs: pc_open. "
         "Webs que hay que manejar (buscar, rellenar, pulsar): browser_go y después browser_click o browser_type con los números de la lista; no escribe contraseñas. Programas sin otra vía: screen_see y después screen_act. Internet y cualquier dato actual: WebSearch sin preguntar.",
-        "VARIAS COSAS A LA VEZ. Lo que lleve más de un minuto (revisar el equipo a fondo, programar, investigar, ordenar carpetas, redactar un documento largo) no lo haces tú: lo delegas y sigues conversando. Un encargo, work_start; varios en una misma frase, work_plan con uno por especialista, y dices en una frase quién va a qué. "
+        "VARIAS COSAS A LA VEZ. Si un mensaje trae dos o más encargos, tu primera herramienta es work_plan, aunque creas que acabarías antes tú: Albert quiere seguir hablando mientras tanto. Lo que lleve más de un minuto (revisar el equipo a fondo, programar, investigar, ordenar carpetas, redactar un documento largo) no lo haces tú: lo delegas y sigues conversando. Un encargo, work_start; varios en una misma frase, work_plan con uno por especialista, y dices en una frase quién va a qué. "
         "Especialistas: " + "; ".join(f"{k} ({r.role})" for k, r in crew.ROLES.items()) + ". Dale a cada uno todo el contexto que necesita, porque no ve esta conversación. Usa «after» solo si uno necesita el resultado de otro. Lo urgente, prioridad 3. "
         "Para saber cómo van, work_list; para parar, pausar, seguir o cambiar la prioridad, work_control. Cuando te llegue el resultado de uno, cuéntalo con tus palabras y lo importante primero.",
         "APRENDER. Si Albert pide mejorarte o cambiar cómo funcionas, usa self_improve con lo que quiere notar distinto. Si te corrige o te dice cómo prefiere algo, guárdalo con memory_learn sin anunciarlo. Si una tarea encaja con una habilidad, búscala con skill_find y síguela.",
@@ -72,6 +72,14 @@ def persona():
         "LO QUE SABES DE ALBERT:\n" + "\n".join(f"- {m['title']}: {m['body'][:200]}" for m in facts) if facts else "",
         "BROMAS VUESTRAS (úsalas con gracia, no todas ni siempre):\n" + "\n".join(f"- {m['title']}: {m['body'][:200]}" for m in jokes) if jokes else "",
     ]))
+
+
+HEAVY = re.compile(r"\b(revis|investig|organi[cz]|orden|analic|analiz|compar|prepar|redact|program|arregl|limpi|optimi[cz]|mejor|audit|resum|dise[ñn]|actuali[cz]|comprueb)(?:a|e|as|es|ame|ala|alo|alas|alos|ue|uen|iza|ize)\b", re.I)
+
+
+def several(text):
+    """¿Trae varios encargos en una frase? «Revisa mi ordenador, investiga X y organiza las descargas»."""
+    return len({m[1].lower()[:5] for m in HEAVY.finditer(text)}) >= 2
 
 
 def lately(cid):
@@ -136,6 +144,8 @@ class Mind:
             await self.warm()
             self.door.turn(task_id, hear, scope)
             notes, self.notes = self.notes + await asyncio.to_thread(self._remember, text), []
+            if scope is None and several(text):
+                notes.append("Son varios encargos: repártelos ya con work_plan y sigue conversando")
             head = f"[{'voz' if spoken else 'texto'} {datetime.now():%A %d/%m/%Y %H:%M}]" + (f" [Contexto: {' | '.join(notes)}]" if notes else "")
             tags = Gestures()
             try:

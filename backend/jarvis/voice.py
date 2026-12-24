@@ -372,6 +372,10 @@ def _call(mode, text=""):
     """Avisa a la ventana del PC para que abra la conversación; si está en la bandeja, la trae al frente."""
     call.update(at=time.time(), mode=mode, text=text)
     events.emit("voice.wake", {"mode": mode, "text": text}, persist=False)
+    _window()
+
+
+def _window():
     exe = config.ROOT / "app" / "JARVIS.exe"
     if exe.is_file():
         subprocess.Popen([str(exe)], close_fds=True, env={**os.environ, "JARVIS_PORT": str(config.PORT)}, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))

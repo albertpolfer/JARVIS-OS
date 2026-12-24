@@ -6,7 +6,8 @@ from . import db
 GESTURES = ("alegria", "ironia", "sorpresa", "curiosidad", "preocupacion", "orgullo", "duda", "exito", "error", "saludo")
 _KEYS = {"alegría": "alegria", "ironía": "ironia", "preocupación": "preocupacion", "éxito": "exito", **{g: g for g in GESTURES}}
 TAG = re.compile(r"\[\s*(" + "|".join(sorted(_KEYS, key=len, reverse=True)) + r")\s*\][ \t]*", re.I)
-_OPEN = re.compile(r"\[\s*[a-záéíóúñ]{0,14}\s*$", re.I)
+ECHO = re.compile(r"\[\s*(?:texto|voz)\b[^\]\n]{0,60}\][ \t]*", re.I)       # la cabecera de sus mensajes, que algún modelo repite
+_OPEN = re.compile(r"\[\s*(?:[a-záéíóúñ]{0,14}\s*|(?:texto|voz)\b[^\]\n]{0,60})$", re.I)
 
 HUMOR = {
     0: "HUMOR. Ahora mismo lo prefiere sobrio: cortesía impecable y, como mucho, una pizca de ironía cuando venga muy a cuento.",
@@ -32,7 +33,7 @@ def character():
 
 def strip(text):
     """Texto sin marcas de gesto, para lo que se guarda o se enseña de una vez."""
-    return TAG.sub("", text)
+    return TAG.sub("", ECHO.sub("", text))
 
 
 class Gestures:
@@ -48,7 +49,7 @@ class Gestures:
         return [("text", t)] if t else []
 
     def feed(self, chunk, last=False):
-        self.buf += chunk
+        self.buf = ECHO.sub("", self.buf + chunk)
         out = []
         while m := TAG.search(self.buf):
             out += self._text(self.buf[:m.start()])

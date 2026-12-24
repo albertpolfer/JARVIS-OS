@@ -11,7 +11,12 @@ from . import config, db, events
 SECRET = re.compile(
     r"(-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|gho|github_pat|xox[bap])[-_][A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{10,}\.[\w-]{10,}\."
     r"|AccountKey=|\b(contrase(ñ|n)a|password|passwd)\b[^.\n]{0,30}?(\bes\b|\bis\b|[:=])\s*\S{4,}"
-    r"|\b(clave|api[ _-]?key|secret|token|pin)\b\s*[:=]\s*\S{4,})", re.I)
+    r"|\b(clave|api[ _-]?key|secret|token|pin)\b\s*[:=]\s*\S{4,}"
+    r"|\b(clave|c(ó|o)digo)\b[^.\n]{0,30}?\bes\s+(?=\S*\d)\S{4,}|\bpin\b[^.\n]{0,30}?\b\d{4,8}\b"
+    r"|\b[A-Z]{2}\d{2}([ -]?\d{4}){3,}|\b(\d{4}[ -]?){3}\d{4}\b)", re.I)
+# Lo que sin duda es una clave dentro de una nota escrita a mano: esa nota no se sube a GitHub.
+KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|gho|github_pat|xox[bap])[-_][A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|AccountKey=\S{20,}"
+                 r"|\b(contrase(ñ|n)a|password|passwd)\b[^.\n]{0,30}?(\bes\b|\bis\b|[:=])\W*(?=\S*\d)(?=\S*[a-z])[^\s`*]{6,}", re.I)
 
 
 KINDS = ("personal", "project", "knowledge", "working", "preferencia", "broma", "operativa")

@@ -396,3 +396,13 @@ def test_local_model_with_the_same_hands(api, fake):
         local._status.update(at=0, value=None)
     assert api.put("/api/settings", json={"local": {"url": "http://10.0.0.5:1234/v1"}}).status_code == 422
     assert not local.loopback("http://127.0.0.1.evil.com/v1")
+
+
+def test_varios_encargos_se_reparten_y_la_cabecera_no_se_cuela():
+    from jarvis import mind, persona
+    assert mind.several("Jarvis, revisa mi ordenador, investiga cómo mejorar mi proyecto y organiza los archivos de descargas.")
+    assert not mind.several("¿Qué hora es?") and not mind.several("Resume este correo") and not mind.several("el orden de la mejora")
+    g = persona.Gestures()
+    out = [x for c in ("[tex", "to jueves 24/12", "/2026 12:10] [iron", "ia] Hola [1] ", "señor") for x in g.feed(c)] + g.feed("", last=True)
+    assert "".join(v for k, v in out if k == "text") == "Hola [1] señor" and ("gesture", "ironia") in out
+    assert persona.strip("[texto] Vale") == "Vale"
