@@ -8,11 +8,10 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from sqlalchemy import select
 
-from . import db, events, memory, notify, vault_sync
+from . import db, events, initiative, memory, notify, vault_sync
 
 _s: AsyncIOScheduler | None = None
 _loop = None
-_alerted: dict[str, datetime] = {}
 NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 ES = dict(zip(NAMES[1:], ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]))
 
@@ -114,9 +113,12 @@ async def _guardian():
     if m["ram"] > g["ram_pct"]:
         alerts.append(("ram", "La memoria RAM está casi llena", f"Al {m['ram']:.0f} %. Pregúntame qué la consume."))
     for key, title, body in alerts:
-        if datetime.now() - _alerted.get(key, datetime.min) > timedelta(hours=24):
-            _alerted[key] = datetime.now()
+        if initiative.once(key):
             notify.send(title, body, "warning")
+
+
+async def _look():
+    await asyncio.to_thread(initiative.look)
 
 
 async def _vault():
@@ -130,6 +132,7 @@ def start():
     _s = AsyncIOScheduler()
     _s.start()
     _s.add_job(_guardian, "interval", minutes=5, id="guardian", next_run_time=datetime.now().astimezone() + timedelta(seconds=30))
+    _s.add_job(_look, "interval", minutes=5, id="initiative", next_run_time=datetime.now().astimezone() + timedelta(seconds=75))
     _s.add_job(_vault, "interval", minutes=10, id="vault", next_run_time=datetime.now().astimezone() + timedelta(seconds=20))
     _s.add_job(lambda: memory.purge(), "interval", hours=12, id="purge", next_run_time=datetime.now().astimezone() + timedelta(minutes=2))
     now = datetime.now().astimezone()

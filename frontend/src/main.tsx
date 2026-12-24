@@ -18,7 +18,7 @@ import { Mission } from './Mission'
 import { SettingsView } from './SettingsView'
 import { act, connect, FLOAT, pair, setCallHandler, setNoticeHandler, toast, useStore, wake } from './store'
 import { Btn, Sheet } from './ui'
-import { called, ear, listen, useVoice } from './voice'
+import { announce, called, ear, listen, useVoice } from './voice'
 import { Agents, Command, Memory, Projects, Systems } from './Views'
 
 const NAV = [
@@ -62,6 +62,8 @@ function App() {
 }
 
 setNoticeHandler(n => {
+  if (n.quiet) return      // queda en el panel, sin interrumpir
+  if (FLOAT && n.say) announce(n.say)
   if (n.level === 'approval' && document.visibilityState === 'visible') return
   if (FLOAT) { if (n.level !== 'approval') toast(n.body ? `${n.title}. ${n.body}`.slice(0, 220) : n.title); return }
   if (document.visibilityState === 'visible') toast(n.title)

@@ -171,6 +171,7 @@ async def session(t, scope, prompt, *, cwd, trusted, system, resume=None, hide=(
                 _save(t.id, session=saved)
             if e[0] == "links":
                 door.seen |= e[1]
+                door.stained = True
             elif e[0] == "text":
                 text += e[1]
             elif e[2] is not None and steps:

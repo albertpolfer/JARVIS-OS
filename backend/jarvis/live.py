@@ -19,7 +19,7 @@ import time
 from difflib import get_close_matches
 from concurrent.futures import ThreadPoolExecutor
 
-from . import crew, db, events, improve, mind, orchestrator, proc, router, sound, tools, voice, work
+from . import crew, db, events, improve, initiative, mind, orchestrator, proc, router, sound, tools, voice, work
 from .door import Free
 from .providers import SWITCH, ProviderError
 from .tools import REGISTRY, ToolError
@@ -37,6 +37,8 @@ DROP = re.compile(_PRE + r"(?:(?:cancela|anula|aborta)(?:lo|la)?|(?:cancela|anul
 BEHIND = re.compile(_PRE + r"(?:(?:trabaja|sigue|hazlo|continua|ponlo|dejalo|dejala|ponte|ve haciendolo)(?: con (?:eso|ello))?(?: trabajando)? (?:en|de) (?:segundo plano|fondo)|(?:hazlo|sigue|ve) (?:por detras|mientras (?:tanto|hablamos)))" + _POST)
 GO_ON = re.compile(_PRE + r"(?:continua|sigue|termina|acaba)(?: (?:hablando|contando(?:melo)?|por donde (?:ibas|estabas)|donde lo (?:dejaste|dejamos|dejabas)|con lo que (?:decias|estabas diciendo)|lo que (?:decias|estabas diciendo)))?" + _POST)
 PACE = re.compile(_PRE + r"(?:habla|hablame|hables)(?: un poco)? (?:mas )?(alto|fuerte|bajo|bajito|flojo|despacio|lento|rapido|deprisa)(?: un poco)?" + _POST)
+LESS = re.compile(_PRE + r"(?:no (?:me )?(?:molestes|interrumpas|avises)(?: (?:tanto|mas|hoy))?|(?:se|quiero que seas) mas discreto|(?:modo|ponte en modo) (?:no molestar|discreto)|avisame menos)" + _POST)
+MORE = re.compile(_PRE + r"(?:(?:ten|toma|quiero que tengas) (?:mas )?(?:la )?iniciativa|(?:se|quiero que seas) mas proactivo|avisame mas|ya puedes (?:molestarme|avisarme))" + _POST)
 CLIPPED = re.compile(r"^(?:d?e )?d?esc?uchar?(?:me|nos)(?:[ ,.]+(?:ya|jarvis|por favor))*$")       # «(para de) escucharme», con el principio tapado por su propia voz
 NO = re.compile(r"^(no|nada|dejalo|cancela|cancelalo|mejor no|para)\b")
 ACK = re.compile(r"^(?:(?:vale|ok|okay|bien|aja|si|gracias|perfecto|genial|de acuerdo|muy bien|claro|mm+|eh)[ ,.]*)+$")
@@ -340,6 +342,12 @@ class Talk:
                     self.jobs[d["id"]] = True
                 elif e["type"] == "approval" and d["status"] == "pending" and work.job(d["task_id"]):
                     await self.need(d)
+                elif e["type"] == "notification" and d.get("say"):
+                    await self._free()
+                    self.fresh()
+                    self.touched = time.time()
+                    self.notes.append(f"Acabas de decirle por tu cuenta: {d['say']}")
+                    self.say(d["say"])
                 elif e["type"] == "task" and d["id"] in self.jobs and d["status"] in ("completed", "failed") and work.job(d["id"]):
                     self.jobs.pop(d["id"])
                     await self._free()
@@ -566,6 +574,17 @@ class Talk:
             self.fresh()
             for x in held:
                 self.say(*x)
+            return True
+        if (less := LESS.match(t)) or MORE.match(t):
+            c = db.get_setting("proactive")
+            c["level"] = initiative.LEVELS[max(0, min(3, initiative.rank() + (-1 if less else 1)))]
+            db.set_setting("proactive", c)
+            from .main import _settings
+            events.emit("settings", _settings())
+            await self.hush()
+            self.fresh()
+            self.say({"silencio": "Ni mu. Solo tus recordatorios y lo que necesite tu permiso.", "discreto": "Discreto, entonces. Solo te aviso si algo va mal.", "normal": "Hecho. Te aviso de lo importante y poco más.", "iniciativa": "Con mucho gusto. Luego no digas que no te avisé."}[c["level"]])
+            await self.set_state("listening")
             return True
         if m := PACE.match(t):
             cfg, w = dict(db.get_setting("voice")), m[1]

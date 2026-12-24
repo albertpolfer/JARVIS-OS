@@ -161,6 +161,7 @@ class Mind:
                         yield x
                     if e[0] == "links":
                         self.door.seen |= e[1]
+                        self.door.stained = True
                     elif e[2] is None:
                         yield e[:2]
                 for x in tags.feed("", last=True):

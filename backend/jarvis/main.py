@@ -671,6 +671,13 @@ class GuardCfg(In):
     ram_pct: int = Field(92, ge=50, le=99)
 
 
+class Proactive(In):
+    level: Literal["silencio", "discreto", "normal", "iniciativa"] = "normal"
+    from_: int = Field(23, ge=0, le=23, alias="from")
+    to: int = Field(8, ge=0, le=23)
+    aloud: bool = True
+
+
 class Azure(In):
     tenant: str = Field("", pattern=r"^([0-9a-fA-F-]{36})?$")
 
@@ -705,13 +712,14 @@ class SettingsIn(In):
     retention_days: int | None = Field(None, ge=0, le=3650)
     voice: VoiceCfg | None = None
     guardian: GuardCfg | None = None
+    proactive: Proactive | None = None
     azure: Azure | None = None
     reduced_glow: bool | None = None
 
 
 @app.put("/api/settings")
 async def settings_put(b: SettingsIn, _=D):
-    v = b.model_dump(exclude_none=True)
+    v = b.model_dump(exclude_none=True, by_alias=True)
     try:
         if "roots" in v:
             v["roots"] = list(dict.fromkeys(str(files.check_root(r)) for r in v["roots"]))

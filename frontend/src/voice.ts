@@ -165,6 +165,11 @@ export const quiet = () => { silence(); tell({ type: 'hush' }) }
 // --- Leer un mensaje suelto -------------------------------------------------------------
 
 let reading = 0, fetching: AbortController | null = null
+/** Un recordatorio dicho en voz alta. Solo con el micrófono encendido y sin pisar una conversación; en ella lo cuenta el propio JARVIS. */
+export function announce(text: string) {
+  const s = get()
+  if (live.phase === 'idle' && s.voice?.tts && s.voice.state !== 'off') void speak(text).catch(() => {})
+}
 export async function speak(text: string) {
   if (live.phase !== 'idle' && live.phase !== 'speaking') return
   unlock(); hush()

@@ -21,7 +21,7 @@ export interface Todo { id: string; title: string; due: string | null; project_i
 export interface Milestone { title: string; done: boolean }
 export interface Project { id: string; name: string; path: string | null; status: string; next_step: string; due: string | null; notes: string; milestones: Milestone[]; decisions: string[]; updated: string }
 export interface Schedule { id: string; title: string; kind: 'reminder' | 'prompt'; prompt: string; cron: string | null; run_at: string | null; enabled: boolean; last_run: string | null }
-export interface Notice { id: string; title: string; body: string; level: string; read: boolean; created: string }
+export interface Notice { id: string; title: string; body: string; level: string; read: boolean; created: string; quiet?: boolean; say?: string }
 export interface Memory { id: string; kind: string; title: string; body: string; importance: number; project_id: string | null; source: string; status: string; share: boolean; updated: string }
 export interface Device { id: string; name: string; kind: string; last_seen: string; online: boolean }
 export interface ToolInfo { name: string; description: string; level: string; private?: boolean; execution?: string }
@@ -31,8 +31,9 @@ export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: s
 export interface Call { mode: 'attention' | 'talk'; text: string }
 export interface Settings {
   roots: string[]; hosts: string[]; apps: Record<string, string>; auto_supervised: string[]; cloud_private: boolean; claude_enabled: boolean; claude_model: string
-  retention_days: number; voice: { reply: boolean; voice: string; speed: number; model: string; input: number | null; wake_threshold: number; standby: boolean; follow: number; talk: number }
+  retention_days: number; voice: { reply: boolean; voice: string; speed: number; volume: number; model: string; input: number | null; wake_threshold: number; standby: boolean; follow: number; talk: number }
   brain: 'auto' | 'claude' | 'local'; local: { url: string; model: string }; persona: { humor: 0 | 1 | 2; title: string }; autonomy: 'prudente' | 'alta'; installs: 'preguntar' | 'proyectos' | 'todo'; parallel: number; learn: boolean; vault: string; vault_memory: boolean
+  proactive: { level: 'silencio' | 'discreto' | 'normal' | 'iniciativa'; from: number; to: number; aloud: boolean }
   guardian: { enabled: boolean; disk_free_pct: number; ram_pct: number }; azure: { tenant?: string }; reduced_glow: boolean; tools: ToolInfo[]
 }
 type Link = 'loading' | 'unpaired' | 'online' | 'offline'
@@ -186,7 +187,7 @@ function apply({ type, seq, data }: Ev) {
     case 'project.deleted': p.projects = out(s.projects, data.id); break
     case 'schedule': p.schedules = up(s.schedules, data); break
     case 'schedule.deleted': p.schedules = out(s.schedules, data.id); break
-    case 'notification': if (data.level === 'warning') beat('preocupacion'); p.notifications = [data, ...s.notifications].slice(0, 50); onNotice(data); break
+    case 'notification': if (data.level === 'warning' && !data.quiet) beat('preocupacion'); p.notifications = [data, ...s.notifications].slice(0, 50); onNotice(data); break
     case 'notifications.read': p.notifications = s.notifications.map(n => ({ ...n, read: true })); break
     case 'memory': case 'memory.deleted': p.memoryRev = s.memoryRev + 1; break
     case 'tool': feed('herramienta', nice(String(data.tool)), data.task_id, data.ms); p.agents = s.agents.map(a => a.id === data.agent ? { ...a, runs: a.runs + 1, last: new Date().toISOString() } : a); break

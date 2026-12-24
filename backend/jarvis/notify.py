@@ -4,7 +4,7 @@ import json
 import threading
 from urllib.parse import urlsplit
 
-from . import config, db, events
+from . import config, db, events, initiative
 
 PUSH_HOSTS = (".push.apple.com", "fcm.googleapis.com", ".push.services.mozilla.com", ".notify.windows.com")
 
@@ -38,10 +38,18 @@ def send(title, body="", level="info"):
         s.add(n)
         s.flush()
         subs = [(p.endpoint, p.info) for p in s.query(db.PushSub)]
-    events.emit("notification", n.dict())
-    if subs:
+    loud = initiative.loud(level)
+    events.emit("notification", {**n.dict(), "quiet": not loud, "say": aloud(title, body, level) if initiative.spoken(level) else ""})
+    if subs and loud:
         threading.Thread(target=_push, args=(subs, title, level), daemon=True).start()
     return n.dict()
+
+
+def aloud(title, body, level):
+    """Cómo lo diría una persona. Solo recordatorios y el parte del día: leer en voz alta cada aviso cansa."""
+    if level == "reminder":
+        return f"Albert, un recordatorio: {title}."
+    return f"{title}. {body}" if level == "brief" else ""
 
 
 def _push(subs, title, level):
