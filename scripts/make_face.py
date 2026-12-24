@@ -1,7 +1,8 @@
-"""Genera frontend/public/face.bin: la nube de puntos del rostro de JARVIS con sus gestos.
+"""Genera frontend/public/face.bin: la cabeza de JARVIS (malla, sombras y gestos) y los puntos de luz que la recorren.
 
-Parte de la malla y las expresiones de ICT-FaceKit (USC ICT, licencia MIT), la estiliza y la convierte en líneas de
-escaneo, trazos de rasgos y ojos de luz. Solo hace falta para rehacer el rostro; JARVIS usa el archivo ya generado.
+Parte de la malla y las expresiones de ICT-FaceKit (USC ICT, licencia MIT) y la estiliza. De ahí salen dos cosas: la malla
+que se ilumina como cristal (piel, dientes y cejas pelo a pelo, con la oclusión ya calculada) y una nube de
+puntos por encima. Solo hace falta para rehacer el rostro; JARVIS usa el archivo ya generado. Pide además `embreex`.
 
     python scripts/make_face.py CARPETA_CON_LOS_OBJ
 """
@@ -112,33 +113,7 @@ while y < 16.5:
                 segs_b.append(pts[0] * (1 - t) + pts[1] * t)
     if segs_f:
         add(np.array(segs_f), np.array(segs_b), 0)
-    y += 0.205 if -5.6 < y < 6.6 else 0.29
-
-# 2) Rasgos: labios, párpados, cejas y mandíbula, más densos y brillantes.
-LM = [1225, 1888, 1052, 367, 1719, 1722, 2199, 1447, 966, 3661, 4390, 3927, 3924, 2608, 3272, 4088, 3443, 268, 493, 1914, 2044, 1401, 3615, 4240, 4114, 2734, 2509, 978, 4527, 4942, 4857, 1140, 2075, 1147, 4269,
-      3360, 1507, 1542, 1537, 1528, 1518, 1511, 3742, 3751, 3756, 3721, 3725, 3732, 5708, 5695, 2081, 0, 4275, 6200, 6213, 6346, 6461, 5518, 5957, 5841, 5702, 5711, 5533, 6216, 6207, 6470, 5517, 5966]
-from scipy.interpolate import CubicSpline  # noqa: E402
-from scipy.spatial import cKDTree  # noqa: E402
-
-cen = cKDTree(tri.mean(1))
-LINES = [(range(48, 60), True, 620, .055), (range(60, 68), True, 420, .035), (range(36, 42), True, 330, .035), (range(42, 48), True, 330, .035),
-         (range(17, 22), False, 560, .20), (range(22, 27), False, 560, .20), (range(0, 17), False, 420, .05), (range(27, 31), False, 90, .05), (range(31, 36), False, 130, .06)]
-for ids, closed, n, spread in LINES:
-    k = base[[LM[i] for i in ids]]
-    if closed:
-        k = np.vstack([k, k[:1]])
-    t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(k, axis=0), axis=1))]
-    s = CubicSpline(t, k, bc_type="periodic" if closed else "natural")(rng.random(n) * t[-1])
-    s = s + rng.normal(0, spread, s.shape) * [1, 1, .3]
-    _, f = cen.query(s)
-    a, b, cc = tri[f, 0], tri[f, 1], tri[f, 2]
-    v0, v1, v2 = b - a, cc - a, s - a
-    d00, d01, d11, d20, d21 = (v0 * v0).sum(1), (v0 * v1).sum(1), (v1 * v1).sum(1), (v2 * v0).sum(1), (v2 * v1).sum(1)
-    den = np.maximum(d00 * d11 - d01 * d01, 1e-9)
-    v, w = np.clip((d11 * d20 - d01 * d21) / den, 0, 1), np.clip((d00 * d21 - d01 * d20) / den, 0, 1)
-    k2 = np.maximum(v + w, 1)
-    v, w = v / k2, w / k2
-    add(f, np.stack([1 - v - w, v, w], 1), 1)
+    y += 0.40 if -5.6 < y < 6.6 else 0.50
 
 # 3) Polvo sobre la superficie: rompe la regularidad.
 pr = area * (nrm[:, 2] > -.2)
@@ -146,43 +121,147 @@ f = rng.choice(len(faces), 1500, p=pr / pr.sum())
 r1, r2 = np.sqrt(rng.random(1500)), rng.random(1500)
 add(f, np.stack([1 - r1, r1 * (1 - r2), r1 * r2], 1), 4)
 
-# 4) Ojos: anillos de luz sobre la esfera del ojo. Giran con la mirada en el sombreador.
-EYES = []
-for sgn, kind in ((1, 2), (-1, 3)):
-    ec = style(np.array([[sgn * 3.095, 3.52, 7.98]]))[0]
-    EYES.append(ec.tolist())
-    R, pts = 1.62, []
-    for rad, n, gapn in ((.60, 120, 0), (.52, 60, 6), (.40, 70, 0), (.30, 26, 3), (.17, 40, 0), (.09, 24, 0), (.03, 10, 0)):
-        for i in range(n):
-            a = i / n * 2 * np.pi
-            if gapn and int(a / (2 * np.pi) * gapn * 2) % 2:
-                continue
-            pts.append((np.cos(a) * rad, np.sin(a) * rad))
-    for a in np.linspace(0, 2 * np.pi, 40, endpoint=False):       # radios del iris
-        for rad in np.linspace(.43, .50, 2):
-            pts.append((np.cos(a) * rad, np.sin(a) * rad))
-    pts = np.array(pts)
-    z = np.sqrt(R ** 2 - (pts ** 2).sum(1))
-    P.append(np.column_stack([pts, z]))         # relativos al centro del ojo
-    N.append(np.column_stack([pts, z]) / R)
-    D.append(np.zeros((len(pts), len(MORPHS), 3)))
-    KIND.append(np.full(len(pts), kind))
+# 3) La malla. Trozos: 0 piel, 1 dientes, 2 pelos de las cejas. Los ojos los dibuja el navegador: son dos esferas.
+LM = [1225, 1888, 1052, 367, 1719, 1722, 2199, 1447, 966, 3661, 4390, 3927, 3924, 2608, 3272, 4088, 3443, 268, 493, 1914, 2044, 1401, 3615, 4240, 4114, 2734, 2509, 978, 4527, 4942, 4857, 1140, 2075, 1147, 4269,
+      3360, 1507, 1542, 1537, 1528, 1518, 1511, 3742, 3751, 3756, 3721, 3725, 3732, 5708, 5695, 2081, 0, 4275, 6200, 6213, 6346, 6461, 5518, 5957, 5841, 5702, 5711, 5533, 6216, 6207, 6470, 5517, 5966]
+from scipy.interpolate import CubicSpline  # noqa: E402
+from scipy.spatial import cKDTree  # noqa: E402
+
+
+
+def near(curve, pts):
+    return cKDTree(curve).query(pts)
+
+
+def polys(*names):
+    out, m = [], ""
+    for line in (SRC / "neutral.obj").open():
+        if line.startswith("usemtl"):
+            m = line.split()[1]
+        elif line.startswith("f ") and m in names:
+            i = [int(q.split("/")[0]) - 1 for q in line.split()[1:]]
+            out += [(i[0], i[k], i[k + 1]) for k in range(1, len(i) - 1)]
+    return np.array(out)
+
+
+def curve(ids, closed=False, n=400):
+    k = base[[LM[i] for i in ids]]
+    if closed:
+        k = np.vstack([k, k[:1]])
+    t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(k, axis=0), axis=1))]
+    return CubicSpline(t, k, bc_type="periodic" if closed else "natural")(np.linspace(0, t[-1], n))
+
+
+def normals(p, tr):
+    e = np.cross(p[tr[:, 1]] - p[tr[:, 0]], p[tr[:, 2]] - p[tr[:, 0]])
+    n = np.zeros_like(p)
+    for k in range(3):
+        np.add.at(n, tr[:, k], e)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
+skin, teeth = polys("M_Face", "M_BackHead"), polys("M_Teeth")
+nskin = normals(base, skin)
+# Oclusión: cuánto cielo ve cada punto. Es lo que da volumen a las cuencas, la nariz y los labios.
+import trimesh  # noqa: E402
+from trimesh.ray.ray_pyembree import RayMeshIntersector  # noqa: E402
+
+ray, ao = RayMeshIntersector(trimesh.Trimesh(base, np.vstack([skin, teeth]), process=False)), np.ones(len(base))
+used = np.unique(np.vstack([skin, teeth]))
+an = nskin.copy()
+an[np.unique(teeth)] = normals(base, teeth)[np.unique(teeth)]
+hits, W = np.zeros(len(used)), 0
+for i in range(160):
+    z = (i + .5) / 160
+    a = i * 2.39996
+    d = np.array([np.sqrt(1 - z * z) * np.cos(a), np.sqrt(1 - z * z) * np.sin(a), z])
+    n = an[used]
+    t1 = np.cross(n, np.where(np.abs(n[:, :1]) > .9, [[0, 1, 0]], [[1, 0, 0]]))
+    t1 /= np.linalg.norm(t1, axis=1, keepdims=True)
+    w = t1 * d[0] + np.cross(n, t1) * d[1] + n * d[2]
+    hits += z * ~ray.intersects_any(base[used] + n * .03, w)
+    W += z
+ao[used] = hits / W
+lip = curve(range(48, 60), True)
+from matplotlib.path import Path as Poly  # noqa: E402
+
+inside = Poly(lip[:, :2]).contains_points(base[:, :2]) & (base[:, 2] > 8.6)
+dl, _ = near(lip, base)
+mask = np.where(inside, np.clip(dl / .22, 0, 1), 0)                              # labios
+brows = [curve(range(17, 22)), curve(range(22, 27))]
+db = np.minimum(near(brows[0], base)[0], near(brows[1], base)[0])
+mask = np.where(db < .75, -np.clip(1 - db / .75, 0, 1), mask)                     # piel bajo las cejas, en negativo
+lid = np.minimum(near(curve(range(36, 42), True), base)[0], near(curve(range(42, 48), True), base)[0])
+mask = np.where((lid < .32) & (db > .75), 2 + np.clip(1 - lid / .32, 0, .99), mask)      # borde de los párpados, de 2 a 3
+
+MP, MD, MA, MM, MI, part = [base], [delta], [ao], [mask], [skin, teeth], [len(skin), len(teeth)]
+# Cejas: cada pelo es un triángulo fino que sale de la piel, hacia arriba junto a la nariz y tumbado hacia la sien.
+fc = cKDTree(tri.mean(1))
+hair, at = [], len(base)
+for b in brows:
+    order = b if abs(b[0, 0]) < abs(b[-1, 0]) else b[::-1]        # de dentro afuera
+    side = np.sign(order[0, 0])
+    t = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(order, axis=0), axis=1))])
+    t /= t[-1]
+    for _ in range(420):
+        u = rng.random() ** .85 * .97
+        k = int(np.searchsorted(t, u).clip(1, len(t) - 1))
+        along = order[k] - order[k - 1]
+        along /= np.linalg.norm(along)
+        wide = .34 * (1 - .62 * u) * min(1, .55 + u * 5)
+        root = order[k] + np.array([0, 1, 0]) * (rng.random() - .55) * 2 * wide * .8
+        up = np.array([side * .25, 1, 0]) * max(0, 1 - u * 2.1) + along * min(1, .25 + u * 2) + np.array([0, .30 * (root[1] < order[k][1]) - .12, 0])
+        up /= np.linalg.norm(up)
+        length = (.62 - .22 * u) * (.75 + .5 * rng.random())
+        w = np.cross(up, [0, 0, 1]) * .030
+        for q, lift in ((root - w, .03), (root + w, .03), (root + up * length, .10)):
+            _, f = fc.query(q)
+            v0, v1, v2 = tri[f]
+            n = nrm[f]
+            q = q - n * np.dot(q - v0, n) + n * lift
+            A = np.linalg.lstsq(np.vstack([np.stack([v0, v1, v2], 1), [1, 1, 1]]), np.r_[q - n * lift, 1], rcond=None)[0]
+            hair.append((q, (delta[:, faces[f]] * A[None, :, None]).sum(1), rng.random()))
+MP.append(np.array([h[0] for h in hair]))
+MD.append(np.stack([h[1] for h in hair], 1))
+MA.append(np.ones(len(hair)))
+MM.append(np.array([h[2] for h in hair]))
+MI.append(np.arange(len(hair)).reshape(-1, 3) + at)
+part.append(len(hair) // 3)
+MP, MD, MA, MM, MI = np.vstack(MP), np.concatenate(MD, 1), np.concatenate(MA), np.concatenate(MM), np.vstack(MI)
+keep = np.unique(MI)
+new = np.full(len(MP), -1)
+new[keep] = np.arange(len(keep))
+MP, MD, MA, MM, MI = MP[keep], MD[:, keep], MA[keep], MM[keep], new[MI]
+EYES = [style(np.array([[g * 3.1359, 3.6073, 8.0181]]))[0].tolist() for g in (1, -1)]
 
 P, N, D, KIND = map(np.concatenate, (P, N, D, KIND))
 order = rng.permutation(len(P))                 # barajado: con los primeros n puntos ya hay una cara entera, para la versión pequeña
-eye = KIND[order]
-order = np.concatenate([order[(eye == 2) | (eye == 3)], order[(eye != 2) & (eye != 3)]])
 P, N, D, KIND = P[order], N[order], D[order], KIND[order]
 top = np.abs(D).max((0, 2))
-head = json.dumps({"n": len(P), "eyes": EYES, "nEye": int(((KIND == 2) | (KIND == 3)).sum()), "morphs": list(MORPHS), "scale": 20 / 32767, "max": [round(float(x), 5) for x in top],
+mtop = np.abs(MD).max((1, 2))
+near0 = [np.where(np.abs(MD[k]).max(1) > max(mtop[k] * .002, 1e-4))[0] for k in range(len(MORPHS))]
+head = json.dumps({"n": len(P), "eyes": EYES, "eyeR": 1.4979, "morphs": list(MORPHS), "scale": 20 / 32767, "max": [round(float(x), 5) for x in top],
+                   "verts": len(MP), "parts": part, "mmax": [round(float(x), 5) for x in mtop], "hits": [len(x) for x in near0],
                    "source": "Derivado de ICT-FaceKit, (c) 2020 USC Institute for Creative Technologies, licencia MIT"}).encode()
 head += b" " * (-(4 + len(head)) % 4)
+
+
+def pad(b):
+    return b + b"\0" * (-len(b) % 4)
+
+
 with OUT.open("wb") as o:
     o.write(struct.pack("<I", len(head)) + head)
-    o.write(np.round(P / 20 * 32767).astype("<i2").tobytes())
-    o.write(b"\0" * (-(len(P) * 6) % 4))
-    o.write(np.round(N * 127).clip(-127, 127).astype("i1").tobytes())
-    o.write(KIND.astype("u1").tobytes())
+    o.write(pad(np.round(P / 20 * 32767).astype("<i2").tobytes()))
+    o.write(pad(np.round(N * 127).clip(-127, 127).astype("i1").tobytes()))
+    o.write(pad(KIND.astype("u1").tobytes()))
     for k in range(len(MORPHS)):
-        o.write(np.round(D[:, k] / max(top[k], 1e-9) * 127).astype("i1").tobytes())
-print(len(P), {k: int((KIND == k).sum()) for k in range(5)}, OUT.stat().st_size)
+        o.write(pad(np.round(D[:, k] / max(top[k], 1e-9) * 127).astype("i1").tobytes()))
+    o.write(pad(np.round(MP / 20 * 32767).astype("<i2").tobytes()))
+    o.write(pad(np.round(MA * 255).clip(0, 255).astype("u1").tobytes()))
+    o.write(pad(np.round((MM + 1) * 60).clip(0, 255).astype("u1").tobytes()))
+    o.write(pad(MI.astype("<u2").tobytes()))
+    for k, h in enumerate(near0):
+        o.write(pad(h.astype("<u2").tobytes()))
+        o.write(pad(np.round(MD[k, h] / max(mtop[k], 1e-9) * 32767).astype("<i2").tobytes()))
+print(len(P), len(MP), part, OUT.stat().st_size)
