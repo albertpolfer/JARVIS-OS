@@ -228,3 +228,195 @@ def test_an_abbreviation_does_not_end_the_sentence():
     assert live.split("Roma nació en el 753 a. C. según la tradición. Luego creció", False)[0] == "Roma nació en el 753 a. C. según la tradición."
     assert live.split("Llama el Sr. Pérez. Dice que sí", False)[0] == "Llama el Sr. Pérez."
     assert live.split("Vale. Voy", False)[0] == "Vale." and live.split("Vamos a. C", False)[0] is None
+
+
+def test_stop_listening_however_he_says_it():
+    for t in ("para de escuchar", "para de escucharme", "quiero que dejes de escucharme", "puedes dejar de escuchar", "¿Puedes dejar de escucharme un rato?", "no quiero que me escuches", "desconéctate", "deja de escucharme ahora",
+              "deja ya de escuchar", "Vale, gracias. Ya puedes dejar de escuchar.", "no me escuches", "ya no me escuches más", "no sigas escuchando", "apaga el micro", "apágame el micrófono", "cierra el micrófono, por favor", "quita el micro ya",
+              "Jarvis deja de escucha", "deja escuchar", "apaga la escucha", "deja de oírme", "deja de grabarme", "corta el micrófono y descansa", "silencia tu micrófono", "duérmete", "deja de escucharme hasta que yo te diga",
+              "te estoy diciendo que dejes de escucharme", "que dejes de escuchar", "quiero que apagues el micrófono", "deja de estar escuchando"):
+        assert voice.order(voice.called(t)[1]) == "deaf", t
+    for t in ("no dejes de escucharme", "¿has dejado de escucharme?", "¿cómo apago el micrófono?", "¿por qué no me escuchas?", "deja de escuchar a tu madre", "apaga el ordenador", "para la música", "¿me escuchas?", "apaga la luz del salón",
+              "no quiero que dejes de escuchar", "cierra el navegador", "quita el volumen", "he dejado de escuchar podcasts", "escúchame"):
+        assert voice.order(t) != "deaf", t
+
+
+def test_his_own_echo_does_not_leave_the_voice_low(talk):
+    async def scene(t, drain):
+        sock = t.sock
+        import numpy as np
+        t.playing, t.sent = True, ["He revisado el ordenador y está todo en orden."]
+        got = []
+        t.ear = SimpleNamespace(on=True, talked=9, text="", feed=lambda x: got.pop(0) if got else [])
+        raw = np.zeros(voice.CHUNK, np.int16).tobytes()
+        got += [[("speech", "")], [("partial", "revisando el ordenado")], [("final", "he revisado el ordenador")]]
+        for _ in range(3):
+            await t._audio(raw)
+        assert not sock.of("duck") and t.playing          # eco: ni baja ni se calla
+        got += [[("partial", "oye")], [("final", "todo en orden")]]
+        for _ in range(2):
+            await t._audio(raw)
+        assert [m["on"] for m in sock.of("duck")] == [True, False]
+        t.ear = None
+    talk(scene)
+
+
+def test_the_model_can_close_the_ear(talk):
+    from jarvis.tools import assist
+
+    async def scene(t, drain):
+        sock = t.sock
+        t.loop, live.current = asyncio.get_running_loop(), t
+        await asyncio.to_thread(assist.mic_off, assist.NoArgs())
+        await asyncio.sleep(0.3)
+        live.current = None
+        assert t.deaf and sock.of("mic") == [{"type": "mic", "on": False}]
+    talk(scene)
+    assert router_hit("Deja de escucharme") == "mic.off"
+
+
+def router_hit(t):
+    from jarvis import router
+    return router.match(t)["tool"]
+
+
+def test_a_badly_heard_name_still_works_with_an_order():
+    for t in ("Harvey, deja de escucharme", "Hardy, escúchame", "Harvey silencio", "Harvey, para descucharme", "Y Hardy, apaga el micrófono"):
+        assert voice.called(t)[0], t
+    for t in ("Harvey viene luego", "Hardy y Laurel eran dos", "Harry, ponte el abrigo", "Harvey escucha esta canción"):
+        assert not voice.called(t)[0], t
+
+
+def test_swallowed_syllables():
+    for t in ("para descucharme", "deja descuchar", "quiero que dejes descucharme", "para de scucharme"):
+        assert voice.order(t) == "deaf", t
+
+
+def test_the_order_alone_is_enough_in_standby(api, monkeypatch):
+    seen = []
+    monkeypatch.setattr(voice.events, "emit", lambda k, d, **_: seen.append(k))
+    assert voice.react("quiero que dejes de escucharme") == "deaf" and "voice.off" in seen
+    voice._stop.clear()
+    assert voice.react("deja de escuchar esa emisora") is None and voice.react("mi madre dice que deje de escucharme cuando hablo solo por la calle") is None
+
+
+def test_the_wait_hears_a_faint_voice():
+    import numpy as np
+    rng, b = np.random.default_rng(0), voice.Boost()
+    quiet = lambda a: (rng.normal(0, a, voice.CHUNK)).astype(np.int16)      # noqa: E731
+    for _ in range(60):
+        still = b(quiet(20))
+    assert np.std(still) < 300          # el silencio no se convierte en ruido
+    for _ in range(12):
+        far = b(quiet(150))
+    assert 900 < np.std(far) < 2600     # -47 dB sube a su sitio
+    for _ in range(12):
+        near = b(quiet(4000))
+    assert np.std(near) < 4300
+
+
+def test_what_is_not_for_him_leaves_no_trace(talk, monkeypatch):
+    from jarvis import db
+
+    class Tele(Head):
+        async def think(self, *a, **k):
+            yield "gesture", "nada"
+            yield "text", "Esto no debería oírse."
+
+    async def scene(t, drain):
+        monkeypatch.setitem(mind.minds, "x", tele := Tele())
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def on(cid, busy_with=""):
+            yield tele
+        monkeypatch.setattr(mind, "on", on)
+        await t.heard("y en los deportes el Barça ha empatado a dos en la prórroga")
+        await drain()
+        assert not t.sock.of("say") and t.state == "listening"
+        with db.session() as s:
+            assert not s.query(db.Message).filter(db.Message.text.contains("deportes")).count() and not s.query(db.Task).filter(db.Task.prompt.contains("deportes")).count()
+    talk(scene)
+
+
+def test_about_his_own_work(talk):
+    async def scene(t, drain):
+        from jarvis import crew  # noqa: F401
+        Head.gates["revisa el disco entero"] = gate = asyncio.Event()
+        await t.heard("¿Qué estás haciendo?")
+        await drain()
+        assert t.sock.of("say")[-1]["text"] in live.IDLE
+        await t.heard("revisa el disco entero")
+        await drain()
+        turn = t.turn
+        await t.heard("¿qué estás haciendo?")
+        await drain()
+        assert "revisa el disco entero" in " ".join(m["text"] for m in t.sock.of("say")[-3:]) and turn.live
+        await t.heard("trabaja en segundo plano")
+        await drain()
+        assert turn.back and turn in t.behind and t.sock.of("say")[-1]["text"] in live.BACK or "?" in t.sock.of("say")[-1]["text"]
+        await t.heard("cancela esa tarea")
+        await drain()
+        assert not turn.live and t.sock.of("say")[-1]["text"] in live.DROPPED
+        gate.set()
+    talk(scene)
+
+
+def test_speak_louder_and_slower(talk):
+    async def scene(t, drain):
+        await t.heard("habla más alto")
+        await t.heard("Jarvis, habla un poco más despacio")
+        cfg = voice.db.get_setting("voice")
+        assert cfg["volume"] == 1.25 and cfg["speed"] == .9
+    talk(scene)
+
+
+def test_clipped_order_while_he_talks(talk):
+    async def scene(t, drain):
+        t.playing, t.sent = True, ["Y entonces el servidor se quedó sin memoria."]
+        await t.heard("escucharme")
+        assert t.deaf
+    talk(scene)
+
+
+@pytest.mark.parametrize("t,what", [("Ya Arvis, escúchame", "talk"), ("Y a Arvis, escúchame", "talk"), ("Yardy, escúchame", "talk"), ("Y ardi, deja de escucharme", "deaf"), ("The Arvis, desconéctate", "deaf"), ("Que Arvis desconéctate", "deaf"), ("Y Arbis les conecta", "deaf")])
+def test_name_as_the_pc_heard_it(t, what):
+    """Transcripciones reales de la prueba en el PC con la voz muy baja."""
+    yes, rest = voice.called(t)
+    assert yes and voice.order(rest) == what
+
+
+@pytest.mark.parametrize("t,yes", [("quiero que dejes de escuchar", True), ("deja de escuchar a tu madre", False), ("y ardía la casa", False), ("les conecta con el soporte", False)])
+def test_without_the_name(t, yes):
+    assert voice.alone(t) is yes and not voice.called(t)[0]
+
+
+def test_later_sentences_are_prepared_whole_and_an_interruption_cuts_them(talk, monkeypatch):
+    """La primera empieza ya; mientras suena, las demás se preparan enteras para salir a su volumen. Si Albert interrumpe, se deja de preparar."""
+    import numpy as np
+    asked, stops = [], []
+
+    def stream(text, rate, stop=None, whole=False):
+        asked.append((text, whole))
+        stops.append(stop)
+        if "eterna" in text:
+            return None if stop.wait(3) else iter(())
+        return iter([np.zeros(rate, np.float32)] * 4)
+    monkeypatch.setattr(voice, "stream", stream)
+    monkeypatch.setattr(voice, "speak", lambda t, steps=4: asked.append((t, "reserva")) or b"wav")
+
+    async def scene(t, drain):
+        t.rate = 24000
+        t.say("Primera frase.")
+        t.say("Segunda frase.")
+        await asyncio.sleep(.2)
+        assert asked == [("Primera frase.", False), ("Segunda frase.", True)]
+        await t.hush()
+        t.fresh()
+        t.say("Una frase eterna.")
+        await asyncio.sleep(.1)
+        await t.hush()
+        t.say("Otra cosa.")
+        await asyncio.sleep(.2)
+        assert stops[2].is_set() and asked[2:] == [("Una frase eterna.", False), ("Otra cosa.", False)]
+    talk(scene)

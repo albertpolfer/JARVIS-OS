@@ -2,10 +2,13 @@
 import { useSyncExternalStore } from 'react'
 import { beat, beatOf } from './face/live'
 
-export type Visual =
-  | { type: 'table'; title?: string; columns: string[]; rows: string[][] }
-  | { type: 'bars'; title?: string; unit?: string; max?: number | null; items: { label: string; value: number }[] }
-  | { type: 'steps'; title?: string; items: { label: string; detail?: string }[] }
+/** Lo que se enseña además de decirlo. Cada tipo usa solo sus campos; los pinta Grafica.tsx. */
+export interface Visual {
+  type: 'table' | 'bars' | 'steps' | 'line' | 'area' | 'donut' | 'gauge' | 'number' | 'timeline' | 'flow' | 'compare' | 'scene'
+  title?: string; unit?: string; note?: string; min?: number | null; max?: number | null; value?: number
+  columns?: string[]; rows?: string[][]; items?: { label: string; value?: number; detail?: string; when?: string; pros?: string[]; cons?: string[] }[]
+  x?: string[]; series?: { name?: string; values: (number | null)[] }[]; nodes?: { id: string; label: string; detail?: string }[]; links?: { from: string; to: string; label?: string }[]; svg?: string
+}
 export type TaskStatus = 'pending' | 'queued' | 'paused' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'failed' | 'cancelled'
 export interface Message { id: string; conversation_id: string; role: 'user' | 'assistant'; text: string; data: Visual | null; task_id: string | null; created: string; queued?: boolean }
 export interface Conversation { id: string; title: string; updated: string }
@@ -18,18 +21,19 @@ export interface Todo { id: string; title: string; due: string | null; project_i
 export interface Milestone { title: string; done: boolean }
 export interface Project { id: string; name: string; path: string | null; status: string; next_step: string; due: string | null; notes: string; milestones: Milestone[]; decisions: string[]; updated: string }
 export interface Schedule { id: string; title: string; kind: 'reminder' | 'prompt'; prompt: string; cron: string | null; run_at: string | null; enabled: boolean; last_run: string | null }
-export interface Notice { id: string; title: string; body: string; level: string; read: boolean; created: string }
+export interface Notice { id: string; title: string; body: string; level: string; read: boolean; created: string; quiet?: boolean; say?: string }
 export interface Memory { id: string; kind: string; title: string; body: string; importance: number; project_id: string | null; source: string; status: string; share: boolean; updated: string }
 export interface Device { id: string; name: string; kind: string; last_seen: string; online: boolean }
 export interface ToolInfo { name: string; description: string; level: string; private?: boolean; execution?: string }
 export interface Agent { id: string; name: string; role: string; instructions: string; tools: ToolInfo[]; runs: number; last: string | null }
 export interface Metrics { cpu: number; ram: number; ram_used: number; ram_total: number; disk: number; disks: { device: string; total: number; free: number; pct: number }[]; battery: number | null; plugged: boolean | null; uptime: number; gpu?: { name: string; pct: number; mem: number; temp: number | null } | null; net?: { down: number; up: number } | null; front?: { app: string; title: string } | null }
-export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; error: string; voices: { id: string; name: string }[]; call: Call | null }
+export interface VoiceInfo { stt: boolean; tts: boolean; wake: boolean; state: string; who: { ready: boolean; known: boolean }; error: string; voices: { id: string; name: string }[]; call: Call | null }
 export interface Call { mode: 'attention' | 'talk'; text: string }
 export interface Settings {
   roots: string[]; hosts: string[]; apps: Record<string, string>; auto_supervised: string[]; cloud_private: boolean; claude_enabled: boolean; claude_model: string
-  retention_days: number; voice: { reply: boolean; voice: string; speed: number; model: string; input: number | null; wake_threshold: number; standby: boolean; follow: number; talk: number }
+  retention_days: number; voice: { reply: boolean; voice: string; speed: number; volume: number; model: string; input: number | null; wake_threshold: number; standby: boolean; only_me: boolean; follow: number; talk: number }
   brain: 'auto' | 'claude' | 'local'; local: { url: string; model: string }; persona: { humor: 0 | 1 | 2; title: string }; autonomy: 'prudente' | 'alta'; installs: 'preguntar' | 'proyectos' | 'todo'; parallel: number; learn: boolean; vault: string; vault_memory: boolean
+  proactive: { level: 'silencio' | 'discreto' | 'normal' | 'iniciativa'; from: number; to: number; aloud: boolean }
   guardian: { enabled: boolean; disk_free_pct: number; ram_pct: number }; azure: { tenant?: string }; reduced_glow: boolean; tools: ToolInfo[]
 }
 type Link = 'loading' | 'unpaired' | 'online' | 'offline'
@@ -119,6 +123,8 @@ function forget() {
 
 // --- Conexión en directo ----------------------------------------------------------
 
+/** Los últimos minutos de CPU y RAM, para dibujar cómo van y no solo cómo están. */
+export const trail: [number, number][] = []
 let sock: WebSocket | null = null, retry = 0, timer = 0, pulse = 0
 let onNotice: (n: Notice) => void = () => {}
 type Ear = 'hush' | 'off'
@@ -160,7 +166,7 @@ function apply({ type, seq, data }: Ev) {
   const s = state, p: Partial<State> = seq ? { seq } : {}
   switch (type) {
     case 'hello': if (data.resync) void api<Partial<State>>('/state').then(x => set(x)).catch(() => {}); break
-    case 'metrics': p.metrics = data; break
+    case 'metrics': p.metrics = data; trail.push([data.cpu, data.ram]); if (trail.length > 120) trail.shift(); break
     case 'message': {
       const l = s.messages[data.conversation_id]
       if (l) p.messages = { ...s.messages, [data.conversation_id]: l.some(m => m.id === data.id) ? l.map(m => m.id === data.id ? data : m) : [...l, data] }
@@ -170,6 +176,7 @@ function apply({ type, seq, data }: Ev) {
     case 'conversation.deleted': p.conversations = out(s.conversations, data.id); p.tasks = s.tasks.filter(t => t.conversation_id !== data.id); p.messages = Object.fromEntries(Object.entries(s.messages).filter(([k]) => k !== data.id)); if (s.current === data.id) p.current = null; break
     case 'draft': p.drafts = { ...s.drafts, [data.task_id]: { text: data.text, doing: data.doing } }; if (data.doing && s.drafts[data.task_id]?.doing !== data.doing) feed('paso', data.doing, data.task_id); break
     case 'task': p.tasks = up(s.tasks, data); if (data.finished && !s.tasks.find(t => t.id === data.id)?.finished) feed('fin', `${data.title}: ${data.status === 'completed' ? 'hecho' : data.status === 'failed' ? 'ha fallado' : 'cancelado'}`, data.id); if (data.finished && !s.tasks.find(t => t.id === data.id)?.finished) { if (data.status === 'failed') beat('error'); else if (data.status === 'completed' && s.jobs.some(j => j.task_id === data.id)) beat('exito') } if (data.finished && s.drafts[data.id]) { p.drafts = { ...s.drafts }; delete p.drafts[data.id] } break
+    case 'task.deleted': p.tasks = out(s.tasks, data.id); if (s.messages[data.conversation_id]) p.messages = { ...s.messages, [data.conversation_id]: s.messages[data.conversation_id].filter(m => m.task_id !== data.id) }; break
     case 'task.log': p.logs = { ...s.logs, [data.task_id]: [...(s.logs[data.task_id] || []).filter(l => l.id !== data.id), data] }; feed('paso', data.text, data.task_id); break
     case 'approval': p.approvals = data.status === 'pending' ? up(s.approvals, data) : out(s.approvals, data.id); if (data.status === 'pending' && !s.approvals.some(a => a.id === data.id)) { feed('permiso', data.reason, data.task_id); beat('duda') } break
     case 'job': p.jobs = s.jobs.some(j => j.task_id === data.task_id) ? s.jobs.map(j => j.task_id === data.task_id ? data : j) : [data, ...s.jobs]; break
@@ -182,10 +189,10 @@ function apply({ type, seq, data }: Ev) {
     case 'project.deleted': p.projects = out(s.projects, data.id); break
     case 'schedule': p.schedules = up(s.schedules, data); break
     case 'schedule.deleted': p.schedules = out(s.schedules, data.id); break
-    case 'notification': if (data.level === 'warning') beat('preocupacion'); p.notifications = [data, ...s.notifications].slice(0, 50); onNotice(data); break
+    case 'notification': if (data.level === 'warning' && !data.quiet) beat('preocupacion'); p.notifications = [data, ...s.notifications].slice(0, 50); onNotice(data); break
     case 'notifications.read': p.notifications = s.notifications.map(n => ({ ...n, read: true })); break
     case 'memory': case 'memory.deleted': p.memoryRev = s.memoryRev + 1; break
-    case 'tool': feed('herramienta', nice(String(data.tool)), data.task_id, data.ms); p.agents = s.agents.map(a => a.id === data.agent ? { ...a, runs: a.runs + 1, last: new Date().toISOString() } : a); break
+    case 'tool': feed('herramienta', String(data.text ?? nice(String(data.tool))), data.task_id, data.ms); p.agents = s.agents.map(a => a.id === data.agent ? { ...a, runs: a.runs + 1, last: new Date().toISOString() } : a); break
     case 'voice.wake': onCall(data); break
     case 'voice.hush': onEar('hush'); break
     case 'voice.off': onEar('off'); break

@@ -49,7 +49,7 @@ def parse(cmd, seconds=8):
                 _p.stdin.write(base64.b64encode(cmd.encode()) + b"\n")
                 _p.stdin.flush()
                 box = []
-                t = threading.Thread(target=lambda: box.append(_p.stdout.readline()), daemon=True)  # noqa: B023
+                t = threading.Thread(target=lambda out=_p.stdout: box.append(out.readline()), daemon=True)  # noqa: B023
                 t.start()
                 t.join(seconds)
                 if box and box[0]:

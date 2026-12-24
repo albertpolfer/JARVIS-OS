@@ -120,6 +120,10 @@ def match(text, now=None):
     def use(agent, tool, **args):
         return {"agent": agent, "tool": tool, "args": args}
 
+    from . import voice
+    if voice.order(raw) == "deaf":      # también escrito
+        return use("core", "mic.off")
+
     if re.fullmatch(r"(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|jarvis)( jarvis)?", t):
         h = (now or datetime.now()).hour
         return {"reply": ("Buenas noches" if h < 6 or h >= 21 else "Buenos días" if h < 14 else "Buenas tardes") + ", Albert. ¿Qué necesitas?"}
@@ -130,6 +134,9 @@ def match(text, now=None):
     if re.fullmatch(r"(?:que dia es(?: hoy)?|a que (?:dia )?estamos(?: hoy)?|que fecha es(?: hoy)?)", t):
         n = now or datetime.now()
         return {"reply": f"Hoy es {['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][n.weekday()]}, {n.day} de {MONTHS[n.month - 1]}."}
+
+    if re.fullmatch(r"(?:dime |ensename |a ver )?(?:y )?(?:que (?:cosas )?(?:puedes|sabes) hacer(?: por mi)?|que (?:te |le )?puedo (?:pedir(?:te)?|decir(?:te)?|hacer contigo)|que (?:ordenes|comandos)(?: de voz)? (?:hay|tienes|entiendes)|ayuda|como funcionas)", t):
+        return use("core", "help.show")
 
     if m := re.match(r"(?:recuerdame|avisame|ponme un recordatorio|pon un recordatorio|recordatorio)\b[,:]?\s*(?:de |para )?", t):
         rest, when = parse_when(body[_offset(body, t) + m.end():], now)

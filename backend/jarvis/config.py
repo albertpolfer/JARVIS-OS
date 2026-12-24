@@ -33,11 +33,15 @@ DEFAULTS = {
     "vault_memory": True,           # copia la memoria de JARVIS al vault, que se sincroniza con GitHub
     "claude_model": "sonnet",
     "retention_days": 90,           # 0 = conservar siempre
-    "voice": {"reply": False, "voice": "supertonic-8", "speed": 1.0, "model": "sonnet",
+    "voice": {"reply": False, "voice": "supertonic-8", "speed": 1.0, "volume": 1.0, "model": "sonnet",
               "input": None, "wake_threshold": 0.5,
               "standby": True,      # espera a oír «Jarvis»; «deja de escuchar» lo apaga y se queda apagado
+              "only_me": False,     # solo atiende a la voz de Albert, si la ha enseñado (quien.py)
               "follow": 12,         # segundos que atiende después de «Jarvis»
               "talk": 180},         # segundos de silencio que aguanta una conversación antes de volver a esperar
+    "proactive": {"level": "normal",      # silencio | discreto | normal | iniciativa (initiative.py)
+                  "from": 23, "to": 8,    # horas en las que solo suena lo que Albert ha pedido
+                  "aloud": True},         # con el micrófono encendido, los recordatorios se dicen además de verse
     "guardian": {"enabled": True, "disk_free_pct": 10, "ram_pct": 92},
     "reduced_glow": False,
 }

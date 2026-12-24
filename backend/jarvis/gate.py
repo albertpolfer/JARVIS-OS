@@ -41,6 +41,9 @@ NEVER = re.compile(r"Set-MpPreference|Add-MpPreference|MpCmdRun|DisableRealtime|
 HEAVY = re.compile(r"(?:Remove-Item|\brm|\bdel|\brd|\bri|Move-Item)\b[^|;]*-Recurse\b|-Recurse\b.*(?:Remove-Item|\bdel\b|\brm\b|\bri\b)|\brmdir\b|\bRunAs\b|\bHKLM\b|LocalUser|\bnet\s+user\b|ScheduledTask|\bschtasks\b|New-Service|\bsc(?:\.exe)?\s+(?:create|delete|config)|Stop-Computer|Restart-Computer|\bshutdown\b"
                    r"|Invoke-Expression|\biex\b|push\s+.*(?:--force|-f\b)|reset\s+--hard|\bclean\s+-\w*f|-(?:Az|Mg|Entra|AzureAD|EXO|SPO|PnP|Cs)[A-Z]\w+|\baz\s+\w", re.I)
 
+# Las llaves de la casa: vincular un dispositivo o tocar los ajustes equivale a poder aprobarse los permisos.
+OWN = re.compile(r"\bjarvis(?:\.exe)?[\"']?\s+(?:pair|allow-host|relaunch)\b|\bjarvis(?:\.|\s+import\s+.*\b)(?:auth|db|gate|door|config)\b|create_code|scripts[\\/](?:pair|remote-access|uninstall)\.ps1|(?:127\.0\.0\.1|localhost|\[::1\]):8787\b", re.I)
+
 VERBS = {"get", "test", "measure", "select", "where", "sort", "format", "group", "compare", "resolve", "split", "join", "convertto", "convertfrom", "foreach", "find", "show"}
 PLAIN = {"dir", "ls", "gci", "gc", "cat", "type", "pwd", "whoami", "hostname", "systeminfo", "tasklist", "tree", "findstr", "select", "where", "sort", "echo",
          "write-output", "write-host", "out-string", "%", "?", "if", "else", "elseif", "foreach", "in", "measure", "fl", "ft", "gwmi", "gcim", "gps", "ps", "gsv", "$true", "$false", "$null",
@@ -239,11 +242,11 @@ def _free(cmd, what, trusted, tainted, installs):
     if any(MOVES.fullmatch(n) for n in names) and not trusted:
         return Verdict(DENY, "Para mover, renombrar o borrar archivos usa files_batch: queda registrado y Albert puede deshacerlo.")
     if tainted and not (trusted and devwork(cmd)):       # lo leído fuera puede haber sugerido la orden: se mira una vez por encargo
-        return Verdict(ASK, f"He leído cosas de fuera y ahora quiero ejecutar esto: {what}. ¿Sigo con órdenes así en este encargo?", key="turno:fuera")
+        return Verdict(ASK, f"He leído cosas de fuera y ahora quiero ejecutar esto: {what}. ¿Sigo con órdenes así{" en este encargo" if tainted.startswith("turno") else ""}?", key=tainted)
     return None
 
 
-def _shell(a, cwd, granted, trusted, high=False, tainted=False, installs="proyectos"):
+def _shell(a, cwd, granted, trusted, high=False, tainted="", installs="proyectos"):
     cmd = str(a.get("command", ""))
     if NEVER.search(cmd):
         return Verdict(DENY, "Esa orden debilita la seguridad del equipo. No la ejecuto.")
@@ -251,6 +254,8 @@ def _shell(a, cwd, granted, trusted, high=False, tainted=False, installs="proyec
         return Verdict(DENY, "Esa orden toca credenciales. No la ejecuto.")
     if re.search(re.escape(str(config.DATA)), cmd, re.I) or re.search(r"/api/approvals|/mcp\b|jarvis\.db", cmd, re.I):
         return Verdict(DENY, "Esa orden toca los datos internos de JARVIS.")
+    if OWN.search(cmd):
+        return Verdict(DENY, "Los permisos, los dispositivos vinculados y los ajustes de JARVIS solo los cambia Albert, desde la pantalla.")
     if readonly(cmd):
         if high:
             return OK
@@ -309,9 +314,25 @@ def connector(tool, a, high=False):
     return Verdict(ASK, f"Voy a hacer un cambio en {where}: {op.replace('_', ' ')}{tail}. ¿Lo hago?", key=f"mcp:{tool}" if "label" in op else None)
 
 
-def judge(tool, a, *, cwd, granted=frozenset(), trusted=None, seen=frozenset(), high=False, tainted=False, installs="proyectos"):
+# Lo que suele venir de otra persona: un documento o una descarga puede llevar dentro órdenes para JARVIS.
+FOREIGN = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|odt|rtf|eml|msg|html?|mht|epub|ics|vcf)$", re.I)
+
+
+def outside(tool, a, cwd, trusted=None):
+    """¿Esta herramienta mete en la conversación texto que no ha escrito Albert?"""
+    if tool == "WebSearch":
+        return True
+    if tool in ("PowerShell", "Bash"):
+        return bool(re.search(r"https?:|\bDownloads\b|\bcurl\b|\bwget\b|Invoke-(?:Web|Rest)", str(a.get("command", "")), re.I))
+    if tool not in ("Read", "Grep"):
+        return False
+    p = path(a.get("file_path") or a.get("path") or cwd, cwd)
+    return not (trusted and _inside(p, trusted)) and (bool(FOREIGN.search(p.name)) or _inside(p, HOME / "Downloads"))
+
+
+def judge(tool, a, *, cwd, granted=frozenset(), trusted=None, seen=frozenset(), high=False, tainted=False, stained=False, installs="proyectos"):
     """`trusted`: carpeta del proyecto en la que Albert ha encargado trabajar. `seen`: direcciones que han salido en búsquedas.
-    `high`: autonomía alta. `tainted`: en este encargo se ha leído algo de fuera (correo, web, pantalla)."""
+    `high`: autonomía alta. `tainted`: en este encargo se ha leído algo de fuera (correo, web, pantalla). `stained`: antes, en esta conversación."""
     if tool in ("WebSearch", "ToolSearch", "TodoWrite", "Task", "Agent", "ListMcpResourcesTool", "ReadMcpResourceTool"):
         return OK
     if tool in ("Read", "Glob", "Grep"):
@@ -321,7 +342,7 @@ def judge(tool, a, *, cwd, granted=frozenset(), trusted=None, seen=frozenset(), 
     elif tool in ("Write", "Edit", "NotebookEdit"):
         v = _write(a.get("file_path") or a.get("notebook_path"), cwd, granted, trusted, high)
     elif tool in ("PowerShell", "Bash"):
-        v = _shell(a, cwd, granted, trusted, high, tainted, installs)
+        v = _shell(a, cwd, granted, trusted, high, "turno:fuera" if tainted else "charla:fuera" if stained else "", installs)
     elif tool == "WebFetch":
         v = _web(str(a.get("url", "")), seen, high, tainted)
     elif tool.startswith("mcp__"):

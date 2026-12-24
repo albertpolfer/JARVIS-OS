@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, CornerDownLeft, PhoneOff, Plus, Square, Trash2, Volume2 } from 'lucide-react'
 import { moodOf } from './mood'
+import { Jobs, jobsOf } from './Jobs'
 import { Face } from './face/Face'
 import { act, api, ask, BUSY, decide, get, openConversation, set, toast, unqueue, useStore, type Approval } from './store'
-import { ago, Btn, Danger, Rich, Show, STATUS, WHERE } from './ui'
+import { ago, Btn, Danger, Rich, STATUS, WHERE } from './ui'
+import { Show } from './Grafica'
 import { follow, hush, quiet, speak, start, stop, unlock, useVoice } from './voice'
 
 export function Permit({ a }: { a: Approval }) {
@@ -19,7 +21,7 @@ export function Home() {
   const s = useStore(x => x), v = useVoice(), [typing, setTyping] = useState(false)
   const busy = s.tasks.filter(t => BUSY.includes(t.status)), on = v.phase !== 'idle' && !(v.phase === 'speaking' && !v.you && !v.jarvis)
   const mood = moodOf(s, v)
-  const line = { offline: s.link === 'loading' ? 'Conectando con tu PC' : 'Tu PC no está disponible', listening: 'Te escucho', speaking: 'Hablando', attention: 'Necesito tu permiso', working: v.doing || (busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello'), standby: 'A la espera. Di «Jarvis»', muted: 'Micrófono apagado', thinking: v.phase === 'connecting' ? v.doing || 'Un segundo' : v.phase === 'thinking' ? v.doing || 'Pensando' : busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello', idle: 'A tu disposición, Albert' }[mood]
+  const line = { offline: s.link === 'loading' ? 'Conectando con tu PC' : 'Tu PC no está disponible', listening: 'Te escucho', speaking: 'Hablando', attention: 'Necesito tu permiso', working: v.doing || (busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello'), standby: 'A la espera. Di «Jarvis»', muted: 'Escríbeme lo que quieras', thinking: v.phase === 'connecting' ? v.doing || 'Un segundo' : v.phase === 'thinking' ? v.doing || 'Pensando' : busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello', idle: 'A tu disposición, Albert' }[mood]
   const next = s.todos.filter(t => !t.done && t.due).sort((a, b) => a.due!.localeCompare(b.due!))[0]
   const m = s.metrics
   const mine = busy.find(t => t.origin === 'Voz')?.conversation_id
@@ -31,7 +33,7 @@ export function Home() {
       {s.approvals.map(a => <Permit key={a.id} a={a} />)}
       {on && <div className="said">{v.visual ? <Show v={v.visual} /> : v.phase === 'listening' && <p className="you">Habla cuando quieras. Puedes interrumpirme.</p>}</div>}
       {!s.approvals.length && !on && <div className="idle-only">
-        {busy[0] ? <a className="row" href="#centro" style={{ textDecoration: 'none', color: 'inherit' }}><span>{busy[0].title}<small>{s.logs[busy[0].id]?.at(-1)?.text ?? STATUS[busy[0].status]}</small></span><span className="tag go">{WHERE[busy[0].execution]}</span></a> : null}
+        {jobsOf(s).length ? <Jobs onOpen={() => { location.hash = 'centro' }} /> : busy[0] ? <a className="row" href="#centro" style={{ textDecoration: 'none', color: 'inherit' }}><span>{busy[0].title}<small>{s.logs[busy[0].id]?.at(-1)?.text ?? STATUS[busy[0].status]}</small></span><span className="tag go">{WHERE[busy[0].execution]}</span></a> : null}
         {next ? <a className="row" href="#centro" style={{ textDecoration: 'none', color: 'inherit' }}><span>{next.title}<small>Tu próxima tarea</small></span><span className="tag">{next.due!.split('-').reverse().slice(0, 2).join('/')}</span></a> : null}
         <div className="row"><span>{s.claude?.text ?? 'Comprobando Claude'}<small>{s.node ? `${s.node.name}, ${s.node.os}` : ''}</small></span></div>
       </div>}
@@ -67,7 +69,7 @@ function Talk({ onTyping }: { onTyping: (v: boolean) => void }) {
     <div className="talk-h"><select aria-label="Conversación" value={s.current ?? ''} onChange={e => e.target.value ? void openConversation(e.target.value) : set({ current: null })}>
       {!s.current && <option value="">Conversación nueva</option>}{s.conversations.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select>
       <Btn kind="bare" aria-label="Conversación nueva" title="Conversación nueva" onClick={() => { set({ current: null }); box.current?.focus() }}><Plus size={20} /></Btn>
-      {s.current && <Danger ask="Borrar" onYes={() => act(api(`/conversations/${s.current}`, 'DELETE'), 'Conversación borrada')}><Trash2 size={18} aria-label="Borrar conversación" /></Danger>}
+      {s.current && <Danger ask="Borrar" onYes={() => act(api(`/conversations/${s.current}`, 'DELETE'), 'Conversación borrada')}><Trash2 size={18} role="img" aria-label="Borrar conversación" /></Danger>}
     </div>
     <div className="stream">
       {!list?.length && !queued.length && <div className="empty"><p>Pídeme algo con tus palabras. Por ejemplo:</p><div className="acts" style={{ marginTop: 12 }}>{['¿Cómo va el PC?', 'Recuérdame mañana a las 9 ', '¿Qué tengo pendiente?', 'Investiga '].map(x => <Btn key={x} onClick={() => x.endsWith(' ') ? (setText(x), box.current?.focus()) : void send(x)}>{x.trim()}</Btn>)}</div></div>}

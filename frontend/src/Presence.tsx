@@ -9,7 +9,8 @@ import { Permit } from './Home'
 import { Jobs, jobsOf } from './Jobs'
 import { active, LABEL, moodOf } from './mood'
 import { act, api, ask, BUSY, get, set, toast, unqueue, useStore, type Metrics } from './store'
-import { ago, Btn, Rich, Show } from './ui'
+import { ago, Btn, Rich } from './ui'
+import { Show } from './Grafica'
 import { follow, hush, listen, quiet, speak, start, stop, unlock, useVoice } from './voice'
 
 type Native = (cmd: string, args?: object) => Promise<unknown>

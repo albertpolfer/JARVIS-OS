@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from . import db, events, memory, notify, router
+from . import db, events, initiative, memory, notify, router
 from .providers import SWITCH, ProviderError, pick
 from .tools import REGISTRY, NeedsApproval, ToolError, execute
 
@@ -115,7 +115,7 @@ async def _run(task_id):
     if time.time() - t0 > 20:
         with db.session() as s:
             t = s.get(db.Task, task_id)
-        if t and t.status in ("completed", "failed"):
+        if t and t.status in ("completed", "failed") and t.title != initiative.MAIL:
             notify.send("Encargo terminado" if t.status == "completed" else "Un encargo ha fallado", t.title, "info" if t.status == "completed" else "warning")
     if job:
         crew.after(task_id)         # al final: el aviso de «todo listo» va detrás del de este encargo
@@ -160,7 +160,7 @@ async def _work(t, scope):
     if hit:
         tool = REGISTRY[hit["tool"]]
         _set(t.id, agent=hit["agent"], execution=tool.execution)
-        log(t.id, f"Entendido en local. Uso {hit['tool']}.", hit["agent"])
+        log(t.id, "Lo resuelvo aquí, sin gastar tu plan.", hit["agent"])
         return await _call(t, scope, hit["agent"], hit["tool"], hit["args"]) or {"text": "De acuerdo, no lo hago."}
     maker, st = await pick()
     if not st["ready"]:
@@ -215,9 +215,9 @@ async def _reason(t, scope, prompt, maker):
                 if time.time() - at > 0.08:
                     at = time.time()
                     draft()
-            elif kind == "gesture":
+            elif kind == "gesture" and v != "nada":
                 events.emit("gesture", {"name": v, "conversation_id": t.conversation_id}, persist=False)
-            elif name := mind.label(v):
+            elif kind == "tool" and (name := mind.label(v)):
                 log(t.id, name)
                 parts.append("")
                 draft(name)
@@ -323,6 +323,26 @@ def cancel(task_id):
         return False
     job.cancel()
     return True
+
+
+def working():
+    """Trabajos en segundo plano que siguen vivos: título y por dónde van."""
+    with db.session() as s:
+        rows = s.query(db.Task, db.Job).join(db.Job, db.Job.task_id == db.Task.id).filter(db.Task.status.in_(("running", "planning", "queued", "awaiting_approval", "paused"))).order_by(db.Task.created.desc()).limit(8).all()
+        return [{"id": t.id, "title": t.title, "step": j.step or "", "status": t.status} for t, j in rows]
+
+
+def unheard(task_id):
+    """Borra lo que se oyó y no iba con JARVIS: una tele u otra persona no se quedan guardadas."""
+    with db.session() as s:
+        t = s.get(db.Task, task_id)
+        if not t:
+            return
+        cid = t.conversation_id
+        s.query(db.Message).filter(db.Message.task_id == task_id).delete()
+        s.query(db.TaskLog).filter(db.TaskLog.task_id == task_id).delete()
+        s.delete(t)
+    events.emit("task.deleted", {"id": task_id, "conversation_id": cid}, persist=False)
 
 
 async def forget(conversation_id):

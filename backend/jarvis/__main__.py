@@ -28,8 +28,8 @@ def serve():
             pid.unlink()
 
 
-def backup(dest, keep=14):
-    """Copia coherente aunque JARVIS esté en marcha. No incluye modelos, sesiones de Azure ni claves de avisos."""
+def backup(dest, keep=14, work=True):
+    """Copia coherente aunque JARVIS esté en marcha. `work`: también los archivos de workspace, que pueden pesar mucho. No incluye modelos, sesiones de Azure ni claves de avisos."""
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     out, tmp = dest / f"jarvis-{datetime.now():%Y%m%d-%H%M%S}.zip", config.DATA / "backup.tmp.db"
@@ -44,7 +44,7 @@ def backup(dest, keep=14):
         raise SystemExit("La base de datos no ha pasado la comprobación. No hago la copia.")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(tmp, "jarvis.db")
-        for d in (config.MEMORY_DIR, config.WORKSPACE, config.SCRIPTS):
+        for d in (config.MEMORY_DIR, config.SCRIPTS, *([config.WORKSPACE] if work else [])):
             for f in d.rglob("*"):
                 if f.is_file():
                     z.write(f, f.relative_to(config.DATA))
@@ -85,11 +85,52 @@ def voice_models():
             shutil.move(next((Path(tmp) / "x").iterdir()), dest)
     print("Descargando palabra de activación…", flush=True)
     download_models(model_names=["hey_jarvis_v0.1"])
+    natural_voice()
+    whose_model()
     print("Voz lista.")
     try:
         meaning_model()
     except OSError as e:        # la memoria sigue buscando por palabras
         print(f"Sin búsqueda por significado de momento: {e}")
+
+
+def whose_model():
+    """Modelo que distingue voces (3D-Speaker CAM++, licencia Apache 2.0). Solo se usa si Albert enseña la suya."""
+    import hashlib
+    import urllib.request
+
+    from . import quien
+    if quien.MODEL.is_file():
+        return
+    print("Descargando el modelo que distingue voces (28 MB)…", flush=True)
+    quien.MODEL.parent.mkdir(parents=True, exist_ok=True)
+    part = quien.MODEL.with_suffix(".part")
+    try:
+        urllib.request.urlretrieve(BASE + "speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx", part)      # noqa: S310 - dirección fija https
+        if hashlib.sha256(part.read_bytes()).hexdigest() != "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5":
+            raise OSError("la huella no coincide")
+        part.replace(quien.MODEL)
+    except OSError as e:        # sin él, JARVIS atiende a cualquiera, como hasta ahora
+        part.unlink(missing_ok=True)
+        print(f"Sin distinguir voces de momento: {e}")
+
+
+def natural_voice():
+    """Voz natural (Pocket TTS de Kyutai, CC BY 4.0), a la versión exacta que fija la librería. Si falla, JARVIS habla con la de reserva."""
+    from . import voice
+    if voice.natural() or not voice._has("pocket_tts"):
+        return
+    print("Descargando la voz natural (unos 270 MB)…", flush=True)
+    voice.POCKET.mkdir(parents=True, exist_ok=True)
+    voice.pocket_env(offline=False)
+    try:
+        from pocket_tts import TTSModel
+        m = TTSModel.load_model(language="spanish")
+        for v in voice.NATURAL:
+            m.get_state_for_audio_prompt(v.removeprefix("pocket-"))
+        (voice.POCKET / "listo").write_text("Pocket TTS, español. Modelo de Kyutai, licencia CC BY 4.0.\n", "utf-8")
+    except Exception as e:  # noqa: BLE001 - sin internet o sin espacio: se queda la de reserva
+        print(f"Sin voz natural de momento: {type(e).__name__}: {e}")
 
 
 def meaning_model():

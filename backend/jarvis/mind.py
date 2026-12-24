@@ -8,7 +8,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from . import config, db, memory, providers
+from . import config, db, initiative, memory, providers
 from .door import Door
 from .persona import Gestures, character
 
@@ -52,7 +52,10 @@ def persona():
         character(),
         "CADA MENSAJE empieza por [voz] o [texto] y la hora. Con [voz], lo que escribes se lee en alto al instante: de una a tres frases habladas, sin listas, tablas, títulos, enlaces, rutas, emojis ni símbolos, y cifras como se dicen. "
         "Empieza por una frase corta: suena mientras piensas el resto. Antes de una herramienta, di en cuatro o cinco palabras qué miras, cada vez distinto, y úsala en el mismo turno. Con [texto] puedes usar Markdown, breve. Primero la respuesta.",
-        "CONVERSAR. Es una charla, no una ventanilla: sigue el hilo, acepta cambios de tema sin comentarlo, retoma lo que quedó a medias si viene a cuento y entiende «eso», «lo de antes» o «el otro». Si te ha interrumpido, no repitas lo que ya oyó.",
+        "CONVERSAR. Es una charla, no una ventanilla: sigue el hilo, acepta cambios de tema sin comentarlo, retoma lo que quedó a medias si viene a cuento y entiende «eso», «lo de antes» o «el otro». Si te ha interrumpido, no repitas lo que ya oyó. Si dice «continúa donde lo dejamos», retoma lo último pendiente; si no lo ves aquí, búscalo con recall_search.",
+        "QUIÉN HABLA. Con [voz] el micrófono oye toda la habitación. Si lo que llega es claramente una tele, otra persona o Albert hablando con alguien, contesta solo [nada], sin más texto ni herramientas: te callas y sigues atento. Si puede ir contigo, contesta.",
+        "DIBUJAR. Si se entiende mejor viéndolo, usa mostrar sin que te lo pida: evolución o comparación de cifras, reparto, cómo se conecta un sistema, cronología, opciones enfrentadas; y si pregunta cómo funciona algo, una escena animada (scene). Contesta primero de palabra y dibuja en el mismo turno, sin leer en alto lo que ya se ve. Nada de dibujos para una charla o un dato suelto.",
+        "MICRÓFONO. Si pide de cualquier forma que dejes de escuchar o que te desconectes, usa mic_off en ese mismo instante. Nunca digas que has dejado de escuchar sin haberla usado.",
         "ACTÚA. Si puedes hacerlo, hazlo; no expliques cómo se hace ni preguntes lo que puedes averiguar. Encadena herramientas hasta terminar. No digas que algo está hecho sin haberlo comprobado. Si algo falla, prueba otro camino antes de rendirte.",
         "QUÉ USAR. Correo y Teams: los conectores de Gmail y Microsoft 365 (trabajo); cárgalos con ToolSearch «select:» y su nombre, por ejemplo mcp__claude_ai_Gmail__search_threads, mcp__claude_ai_Gmail__create_draft, "
         "mcp__claude_ai_Microsoft_365__outlook_email_search, mcp__claude_ai_Microsoft_365__outlook_calendar_search, mcp__claude_ai_Microsoft_365__teams_list_chats. Agenda del trabajo: Outlook. "
@@ -144,6 +147,9 @@ class Mind:
             await self.warm()
             self.door.turn(task_id, hear, scope)
             notes, self.notes = self.notes + await asyncio.to_thread(self._remember, text), []
+            for id_, x in await asyncio.to_thread(initiative.said, 45, self.known):
+                self.known.add(id_)
+                notes.append(f"Hace un rato le has avisado tú: {x}")
             if scope is None and several(text):
                 notes.append("Son varios encargos: repártelos ya con work_plan y sigue conversando")
             head = f"[{'voz' if spoken else 'texto'} {datetime.now():%A %d/%m/%Y %H:%M}]" + (f" [Contexto: {' | '.join(notes)}]" if notes else "")
@@ -158,6 +164,7 @@ class Mind:
                         yield x
                     if e[0] == "links":
                         self.door.seen |= e[1]
+                        self.door.stained = True
                     elif e[2] is None:
                         yield e[:2]
                 for x in tags.feed("", last=True):

@@ -1,5 +1,6 @@
 """API de JARVIS: REST, WebSocket y la propia interfaz web. Solo escucha en 127.0.0.1."""
 import asyncio
+import base64
 import contextlib
 import platform
 import re
@@ -9,11 +10,11 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from . import __version__, auth, config, crew, db, digest, door, events, improve, live, memory, mind, notify, orchestrator, providers, psast, recall, scheduler, tools, vault_sync, voice
+from . import __version__, auth, checks, config, crew, db, digest, door, events, improve, initiative, live, meaning, memory, mind, notify, orchestrator, providers, psast, quien, recall, router, scheduler, sound, tools, usage, vault_sync, voice
 from .agents import AGENTS
 from .providers import claude, local
 from .tools import desktop, files, system
@@ -288,7 +289,7 @@ async def ws_voice(sock: WebSocket):
     with contextlib.suppress(WebSocketDisconnect, RuntimeError, ValueError):
         hi = await asyncio.wait_for(sock.receive_json(), 10)
         cid, text = hi.get("conversation_id"), hi.get("text")
-        await live.Talk(sock, d, cid if isinstance(cid, str) else None, "attention" if hi.get("mode") == "attention" else "talk", text[:2000] if isinstance(text, str) else "").run()
+        await live.Talk(sock, d, cid if isinstance(cid, str) else None, "attention" if hi.get("mode") == "attention" else "talk", text[:2000] if isinstance(text, str) else "", hi["rate"] if isinstance(hi.get("rate"), int) else 0).run()
 
 
 @app.post("/mcp")
@@ -327,6 +328,14 @@ class Ask(In):
 async def ask(b: Ask, d=D):
     if not b.text.strip():
         raise HTTPException(422, "Escribe algo.")
+    if m := re.match(r"@(\w+)[\s,:]+(\S.*)", b.text.strip(), re.S):     # «@investigacion mira…» o «@research …»: directo a ese especialista
+        who = router.norm(m[1])
+        if role := next((k for k, r in crew.ROLES.items() if who in (k, router.norm(r.name))), None):
+            with db.session() as s:
+                if b.client_id and (t := s.get(db.Task, b.client_id)):
+                    return t.dict()
+            from . import work
+            return work.launch(m[2], origin=d.name, conversation=b.conversation_id, role=role, id_=b.client_id)
     return orchestrator.submit(b.text.strip(), b.conversation_id, d.name, b.client_id, b.project_id)
 
 
@@ -346,19 +355,12 @@ async def open_app(b: OpenApp, d=D):
         raise HTTPException(422, str(e))
 
 
-AGENDA = ("Mira, SOLO EN LECTURA, mi correo y mi calendario de Outlook y mis chats de Teams, con los conectores que tengas. No envíes, borres, muevas ni respondas nada. "
-          "Responde ÚNICAMENTE con un JSON, sin texto antes ni después: "
-          '{"sin_leer": número o null, "correos": [{"de": "...", "asunto": "..."}] (máximo 5, los más recientes sin leer), '
-          '"reuniones_hoy": [{"hora": "HH:MM", "titulo": "..."}], "teams_sin_leer": número o null}. '
-          "Si no puedes consultar algo, pon null en ese dato y no inventes nada.")
-
-
 @app.post("/api/agenda/refresh", status_code=202)
 async def agenda_refresh(d=D):
     """Lanza una consulta puntual a Outlook. Solo se hace cuando se pulsa Actualizar, para no gastar tokens."""
     from . import work
     try:
-        return work.launch(AGENDA, origin=d.name, title="Resumen de Outlook")
+        return work.launch(initiative.AGENDA, origin=d.name, title=initiative.MAIL)
     except tools.ToolError as e:
         raise HTTPException(422, str(e))
 
@@ -518,6 +520,11 @@ def memory_list(q: str = "", kind: str | None = None, project_id: str | None = N
     return memory.search(q[:200], kind or None, project_id, limit=200, confirmed_only=False)
 
 
+@app.get("/api/memory/map")
+def memory_map(_=D):
+    return meaning.chart()
+
+
 @app.get("/api/memory/export")
 def memory_export(_=D):
     return JSONResponse(memory.search(limit=100000, confirmed_only=False), headers={"Content-Disposition": "attachment; filename=memoria-jarvis.json"})
@@ -599,6 +606,16 @@ async def system_view(_=D):
     return {"top": top, "services": services}
 
 
+@app.get("/api/usage")
+def usage_days(_=D):
+    return usage.days()
+
+
+@app.get("/api/checks")
+async def checks_view(_=D):
+    return await checks.report()
+
+
 @app.get("/api/docker")
 async def docker_view(_=D):
     from .tools import dev
@@ -657,9 +674,11 @@ class VoiceCfg(BaseModel):
     voice: str = Field("supertonic-8", pattern=r"^[\w-]{3,60}$")
     model: Literal["haiku", "sonnet", "opus"] = "sonnet"
     speed: float = Field(1.0, ge=0.5, le=2)
+    volume: float = Field(1.0, ge=0.3, le=1.6)
     input: int | None = None
     wake_threshold: float = Field(0.5, ge=0.1, le=0.95)
     standby: bool = True
+    only_me: bool = False
     follow: int = Field(12, ge=5, le=60)
     talk: int = Field(180, ge=30, le=3600)
 
@@ -668,6 +687,13 @@ class GuardCfg(In):
     enabled: bool = True
     disk_free_pct: int = Field(10, ge=1, le=50)
     ram_pct: int = Field(92, ge=50, le=99)
+
+
+class Proactive(In):
+    level: Literal["silencio", "discreto", "normal", "iniciativa"] = "normal"
+    from_: int = Field(23, ge=0, le=23, alias="from")
+    to: int = Field(8, ge=0, le=23)
+    aloud: bool = True
 
 
 class Azure(In):
@@ -704,13 +730,14 @@ class SettingsIn(In):
     retention_days: int | None = Field(None, ge=0, le=3650)
     voice: VoiceCfg | None = None
     guardian: GuardCfg | None = None
+    proactive: Proactive | None = None
     azure: Azure | None = None
     reduced_glow: bool | None = None
 
 
 @app.put("/api/settings")
 async def settings_put(b: SettingsIn, _=D):
-    v = b.model_dump(exclude_none=True)
+    v = b.model_dump(exclude_none=True, by_alias=True)
     try:
         if "roots" in v:
             v["roots"] = list(dict.fromkeys(str(files.check_root(r)) for r in v["roots"]))
@@ -749,12 +776,47 @@ async def voice_info(_=D):
     return {**voice.status(), "devices": await asyncio.to_thread(voice.devices)}
 
 
+class Takes(In):
+    takes: list[str] = Field(min_length=3, max_length=5)      # PCM de 16 bits a 16 kHz, en base64
+
+
+@app.post("/api/voice/who")
+async def voice_who(b: Takes, _=D):
+    """Aprende la voz de Albert. El audio se usa aquí y se tira: solo queda la huella, en este PC."""
+    import numpy as np
+    if not quien.ready():
+        raise HTTPException(409, "Falta el modelo que distingue voces. Ejecuta scripts\\install-voice.ps1.")
+    try:
+        if any(len(t) > 900_000 for t in b.takes):
+            raise ValueError("Frase demasiado larga.")
+        alike = await asyncio.to_thread(quien.learn, [np.frombuffer(base64.b64decode(t, validate=True), "<i2") for t in b.takes])
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    db.set_setting("voice", {**db.get_setting("voice"), "only_me": True})
+    events.emit("settings", _settings())
+    voice.tell()
+    return {"alike": alike}
+
+
+@app.delete("/api/voice/who")
+def voice_who_forget(_=D):
+    quien.forget()
+    events.emit("settings", _settings())
+    voice.tell()
+    return {"ok": True}
+
+
 class Say(In):
     text: str = Field(min_length=1, max_length=6000)
+    rate: int = Field(0, ge=0, le=96000)
 
 
 @app.post("/api/voice/speak")
 async def voice_out(b: Say, _=D):
+    voice.reading.set()
+    voice.reading = stop = threading.Event()
+    if b.rate >= 8000 and (it := await asyncio.to_thread(voice.stream, b.text, b.rate, stop)):
+        return StreamingResponse((sound.pcm(c) for c in it), media_type="application/octet-stream")
     try:
         return Response(await asyncio.to_thread(voice.speak, b.text), media_type="audio/wav")
     except voice.VoiceError as e:

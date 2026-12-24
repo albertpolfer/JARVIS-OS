@@ -4,7 +4,7 @@ import re
 from . import db
 
 GESTURES = ("alegria", "ironia", "sorpresa", "curiosidad", "preocupacion", "orgullo", "duda", "exito", "error", "saludo")
-_KEYS = {"alegría": "alegria", "ironía": "ironia", "preocupación": "preocupacion", "éxito": "exito", **{g: g for g in GESTURES}}
+_KEYS = {"alegría": "alegria", "ironía": "ironia", "preocupación": "preocupacion", "éxito": "exito", "nada": "nada", **{g: g for g in GESTURES}}
 TAG = re.compile(r"\[\s*(" + "|".join(sorted(_KEYS, key=len, reverse=True)) + r")\s*\][ \t]*", re.I)
 ECHO = re.compile(r"\[\s*(?:texto|voz)\b[^\]\n]{0,60}\][ \t]*", re.I)       # la cabecera de sus mensajes, que algún modelo repite
 _OPEN = re.compile(r"\[\s*(?:[a-záéíóúñ]{0,14}\s*|(?:texto|voz)\b[^\]\n]{0,60})$", re.I)

@@ -44,6 +44,7 @@ Esto se resuelve en el PC, al momento y sin gastar tu plan:
 - «Recuérdame mañana a las 9 llamar a Gerard», «apunta una tarea: revisar el contrato»
 - «Recuerda que…», «¿qué sabes de…?», «busca el archivo presupuesto»
 - «¿Cuánto es 12 por 12?», «abre calculadora»
+- «¿Qué puedes hacer?» te enseña ejemplos de todo
 
 Lo demás lo razona Claude: comparar, redactar, investigar con fuentes, trabajar en un proyecto.
 
@@ -54,7 +55,13 @@ Lo demás lo razona Claude: comparar, redactar, investigar con fuentes, trabajar
 | «Jarvis» | Te atiende: una pregunta, y unos segundos por si sigues |
 | «Jarvis, escúchame» | Abre una conversación. Hablas sin repetir su nombre |
 | «Jarvis, silencio» | Se calla al momento. Lo que estuviera haciendo sigue |
-| «Jarvis, deja de escuchar» | Cierra el micrófono de verdad. Ya no te oye: para volver, pulsa el micrófono o Ctrl+Alt+J |
+| «Jarvis, deja de escuchar» | Cierra el micrófono de verdad. También vale «quiero que dejes de escucharme» o «desconéctate» |
+| «¿Qué estás haciendo?», «cancela esa tarea», «sigue en segundo plano» | Contesta al momento, aunque esté ocupado |
+| «Continúa», «¿por dónde íbamos?» | Retoma lo que dejó a medias |
+| «Habla más bajo», «más despacio» | Cambia su voz, no el volumen de Windows |
+| «No me molestes», «ten más iniciativa» | Cambia cuánto habla sin que le preguntes |
+
+**Para volver a encenderlo** no vale la voz, porque ya no oye nada: pulsa el micrófono (en la ventana o en la barra del panel), usa Ctrl+Alt+J o escríbele.
 
 El botón del micrófono enseña lo mismo en tres estados: **apagado** (tachado, rojo), **a la espera** de su nombre y **en conversación**.
 A la espera, el audio se analiza en el PC y no se guarda ni sale. Si lo apagas, sigue apagado al reiniciar.
@@ -62,6 +69,9 @@ A la espera, el audio se analiza en el PC y no se guarda ni sale. Si lo apagas, 
 - **Interrúmpele** cuando quieras: baja la voz en cuanto empiezas y se calla al entenderte.
 - **Pídele otra cosa mientras trabaja:** contesta a lo nuevo y te cuenta lo anterior cuando lo tenga.
 - **Permisos de palabra:** si pregunta «¿Lo hago?», contesta «sí, adelante» o «no». Lo más delicado se confirma solo en la pantalla.
+- **Voces:** hay nueve naturales que funcionan en el PC, sin cuenta ni coste. Si una falla, habla la de reserva.
+- **Hacer caso solo a tu voz** (Ajustes > Voz, apagado de serie): lees tres frases y desde entonces ignora otras voces. Filtra bastante, pero no es una cerradura: las órdenes muy cortas pasan siempre, una voz parecida puede pasar, y nunca sirve para dar permisos. La huella se queda en el PC y se borra ahí mismo.
+- **Verlo en vez de oírlo:** pídele una comparación, una evolución o cómo se conecta algo y lo dibuja: gráfico, esquema, línea de tiempo o pasos animados.
 - En Ajustes > Voz eliges voz, velocidad, micrófono, cuánto te atiende tras «Jarvis» y cuánto silencio aguanta una conversación.
 
 ## La ventana flotante
@@ -82,6 +92,19 @@ La cara muestra lo que pasa de verdad: escucha, piensa, trabaja, habla (mueve la
 - En **Centro** ves la cola, el avance y lo programado.
 - Van tres a la vez; se cambia en Ajustes > Autonomía. Si falta memoria en el PC, los nuevos esperan.
 
+## Cuánto habla por su cuenta
+
+En Ajustes > Trato:
+
+| Nivel | Qué dice sin que le preguntes |
+|---|---|
+| Silencio | Solo tus recordatorios y los permisos que necesite |
+| Discreto | Además, si algo va mal |
+| Normal | Además, el parte de la mañana, los encargos terminados y los fallos que se repiten |
+| Con iniciativa | Además, mira tu agenda de Outlook cada mañana para avisarte antes de las reuniones, el cierre del día, lo que quedó a medias, un descanso, y se ofrece a hacer solo lo que le pides a menudo |
+
+De 23 a 8 no interrumpe; las horas se cambian ahí. Cada aviso se da una vez. Solo gasta plan mirar la agenda: una consulta por la mañana, de lunes a viernes, y nada más que con el último nivel.
+
 ## Permisos
 
 En Ajustes > Autonomía eliges cuánto hace sin preguntar. Viene en **alta**:
@@ -96,7 +119,8 @@ Al dar un permiso puedes marcar que lo recuerde. Los recordados están en Ajuste
 ## Memoria y MegaMind
 
 - Recuerda lo que le dices, y al acabar cada conversación guarda un resumen y lo que conviene recordar: gustos, datos, proyectos y bromas vuestras. Se apaga en Ajustes > Carácter.
-- En **Memoria** ves, corriges o borras cada recuerdo y vuelves a versiones anteriores. **Recuperar** devuelve lo borrado.
+- **Memoria** se ve como un mapa de estrellas: cuanto más cerca dos recuerdos, más se parecen. Hay también vista de lista. Ahí ves, corriges o borras cada recuerdo y vuelves a versiones anteriores. **Recuperar** devuelve lo borrado.
+- Cada día se guarda sola una copia de seguridad en `data\backups`.
 - Todo vive en el PC. Una copia legible va a MegaMind, carpeta `12 - Memoria JARVIS`, que se sincroniza con GitHub. Lo que parezca una clave no se copia.
 
 ## Carácter y cerebro
@@ -130,7 +154,7 @@ winget install Tailscale.Tailscale
 Para desactivar el acceso: `scripts\remote-access.ps1 -Off`.
 
 **Límites del iPhone:** llamarle por su nombre no funciona en el móvil y la app no trabaja en segundo plano; los avisos sí llegan.
-Con el PC apagado ves lo último y lo que escribas espera, pero JARVIS no contesta.
+Con el PC apagado te lo dice arriba, ves lo último y lo que escribas espera a que vuelva, pero JARVIS no contesta ni puede tocar el PC.
 
 ## Azure y Microsoft 365
 

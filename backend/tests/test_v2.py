@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from conftest import wait
 
-from jarvis import config, crew, db, digest, door, gate, memory, mind, persona, undo, work
+from jarvis import config, crew, db, decir, digest, door, gate, memory, mind, persona, undo, voice, work
 from jarvis.providers import claude, local
 from jarvis.tools import ALWAYS, REGISTRY, ToolError, files
 
@@ -418,3 +418,73 @@ def test_mirar_el_registro_no_pregunta_y_escribir_si():
     assert j(look).do == gate.ALLOW
     for c in (f"Set-ItemProperty '{key}' -Name x -Value 1", f"New-Item '{key}\\x'", f"$o = New-Object -ComObject WScript.Shell; $o.RegWrite('{key}', 1)", f"sp '{key}' x 1"):
         assert j(c).level == gate.ALWAYS and j(c).do == gate.ASK, c
+
+
+def test_memory_map(api):
+    """El mapa coloca juntos los recuerdos parecidos y no se rompe con pocos."""
+    import numpy as np
+    from sqlalchemy import delete
+
+    from jarvis import db, meaning, memory
+    with db.session() as s:
+        s.execute(delete(db.MemoryVector))
+    assert api.get("/api/memory/map").json() == {"points": {}, "links": []}
+    rng, ids = np.random.default_rng(0), []
+    for g in range(2):
+        c = rng.normal(size=384)
+        for n in range(4):
+            v = c + rng.normal(size=384) * .3
+            m = memory.save(title=f"Mapa {g} {n}", body="x", kind="personal")
+            ids.append(m["id"])
+            with db.session() as s:
+                s.merge(db.MemoryVector(memory_id=m["id"], stamp="x", vec=(v / np.linalg.norm(v)).astype(np.float32).tobytes()))
+    r = meaning.chart()
+    assert set(r["points"]) == set(ids) and all(abs(c) <= 1 for p in r["points"].values() for c in p)
+    assert all(ids.index(a) // 4 == ids.index(b) // 4 for a, b in r["links"])
+    for i in ids:
+        memory.delete(i)
+
+
+def test_reads_money_after_cleaning_the_text():
+    assert decir.spell(voice.plain("Son **1.250,50 €** y quedan 12 GB")) == "Son mil doscientos cincuenta euros con cincuenta y quedan doce gigas"
+
+
+@pytest.mark.parametrize("t", ["Diarvis desconéctate", "Clarvis, desconéctate", "Ya ves desconéctate"])
+def test_misheard_name_still_switches_off(t):
+    named, rest = voice.called(t)
+    assert named and voice.order(rest) == "deaf"
+    assert not voice.called(t.split(" des")[0].split(", ")[0] + " lo que pasa")[0]
+
+
+def test_volume_between_sentences():
+    """La voz elegida ya sale pareja: tocarla no puede empeorarla (medido en el PC, un arreglo anterior lo hacía). Lo que sí se sale, se corrige."""
+    import numpy as np
+    from jarvis import sound
+    rng = np.random.default_rng(0)
+
+    def run(levels, whole=False):
+        out = []
+        for db_ in levels:
+            x = rng.normal(0, 1, 60000) * np.repeat(rng.choice([1, .3, .7, .1], 25), 2400)       # sílabas fuertes y flojas, como al hablar
+            x = (x / np.sqrt((x ** 2).mean()) * 10 ** (db_ / 20)).astype(np.float32)
+            y = np.concatenate(list(sound.flow((x[i:i + 1920] for i in range(0, len(x), 1920)), "prueba-nivel", 24000, 24000, whole=whole)))
+            out.append(20 * np.log10(np.sqrt((y ** 2).mean())))
+        return np.array(out)
+    sound._usual.clear()
+    close = np.array([-24, -23, -25, -24, -23.5, -24.5, -23, -25, -24, -24])
+    out = run(close)[1:]
+    assert out.std() < close.std() + .25 and abs(out.mean() + 19) < 2.5, out
+    far = np.array([-24, -24, -36, -24, -12, -24])
+    assert np.ptp(run(far)) < 18
+    assert np.ptp(run(far, whole=True)) < 1.5       # nadie espera: sale clavada
+
+
+def test_calls_a_specialist_by_name(api, slow):
+    slow["open"].set()
+    for i, (text, role) in enumerate((("@Investigación compara dos teclados baratos", "research"), ("@system mira por qué va lento", "system"))):
+        b = {"text": text, "client_id": f"{i:016x}"}
+        t = api.post("/api/ask", json=b).json()
+        assert api.post("/api/ask", json=b).json()["id"] == t["id"]         # el móvil puede repetir el envío
+        assert wait(api, t["id"])["status"] == "completed"
+        with db.session() as s:
+            assert s.get(db.Job, t["id"]).role == role and not s.get(db.Task, t["id"]).prompt.startswith("@")

@@ -21,6 +21,6 @@ _USES = {
     "memory": ("recall.search", "recall.chats", "recall.read", "memory.learn", "memory.search", "memory.versions", "memory.restore", "skill.find"),
     "security": ("powershell.query", "azure.query", "system.services"),
 }
-_ALL = [Agent("core", "JARVIS", "Conversa contigo, decide y reparte el trabajo", "Contesta al momento y pone a los especialistas a trabajar en segundo plano mientras seguís hablando.", ("work.start", "work.plan", "work.list", "work.control", "project.list", "self.improve", "self.rollback")),
+_ALL = [Agent("core", "JARVIS", "Conversa contigo, decide y reparte el trabajo", "Contesta al momento y pone a los especialistas a trabajar en segundo plano mientras seguís hablando.", ("mic.off", "work.start", "work.plan", "work.list", "work.control", "project.list", "self.improve", "self.rollback")),
         *(Agent(k, r.name, r.role[:1].upper() + r.role[1:], r.brief, _USES[k]) for k, r in ROLES.items())]
 AGENTS = {a.id: a for a in _ALL}

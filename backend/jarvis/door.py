@@ -9,27 +9,25 @@ import time
 
 from pydantic import BaseModel
 
-from . import db, gate, orchestrator, undo
+from . import db, gate, orchestrator, undo, visual
 from .tools import ALWAYS, REGISTRY, SUPERVISED, NeedsApproval, ToolError, audit, execute, here
 
 # Lo que Claude ya hace mejor con sus herramientas (archivos, Git, PowerShell, web) no se repite aquí.
-NATIVE = ["system.status", "system.processes", "azure.query", "todo.create", "todo.list", "todo.done", "reminder.create", "schedule.create", "project.list",
+NATIVE = ["mic.off", "system.status", "system.processes", "azure.query", "todo.create", "todo.list", "todo.done", "reminder.create", "schedule.create", "project.list",
           "recall.search", "recall.chats", "recall.read", "memory.learn", "skill.find", "pc.open", "pc.windows", "pc.window", "pc.volume", "pc.media", "pc.brightness",
           "screen.see", "screen.act", "browser.go", "browser.read", "browser.click", "browser.type", "browser.close", "work.start", "work.plan", "work.list", "work.control", "work.undo", "work.progress", "files.batch", "memory.versions", "memory.restore", "self.improve", "self.rollback"]
-SHOW = {"name": "mostrar", "description": "Enseñar a Albert en pantalla una tabla (table), barras (bars) o pasos (steps) mientras lo resumes de palabra.",
-        "inputSchema": {"type": "object", "required": ["type"], "properties": {
-            "type": {"type": "string", "enum": ["table", "bars", "steps"]}, "title": {"type": "string"}, "unit": {"type": "string"}, "columns": {"type": "array", "items": {"type": "string"}},
-            "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
-            "items": {"type": "array", "items": {"type": "object", "required": ["label"], "properties": {"label": {"type": "string"}, "value": {"type": "number"}, "detail": {"type": "string"}}}}}}}
 PERMIT = {"name": "permiso", "description": "Uso interno de Claude Code.", "inputSchema": {"type": "object", "properties": {"tool_name": {"type": "string"}, "input": {"type": "object"}, "tool_use_id": {"type": "string"}}}}
 # Si en este turno se ha leído algo de fuera (correos, webs), estas acciones se confirman: el texto leído no puede ordenarlas.
 WARY = {"work.start", "work.plan", "files.batch", "self.improve", "memory.learn", "schedule.create", "pc.open", "browser.go"}
+# De esas, las que dejan huella se siguen confirmando el resto de la conversación. Abrir un programa o una web, no: cansaría sin proteger.
+STICKY = WARY - {"pc.open", "browser.go"}
 doors: dict[str, "Door"] = {}
 
 
 GRANTS = 30 * 86400     # un sí normal se recuerda 30 días; «no preguntes más», hasta que Albert lo quite en Ajustes
 FOREVER = 4e9
 SHORT = ("turno:",)     # estos solo valen para el encargo en el que se dan
+TALK = ("charla:",)     # y estos, para la conversación: tampoco se guardan
 
 
 def grants():
@@ -96,7 +94,7 @@ class Door:
         self.token = secrets.token_urlsafe(32)
         self.cwd, self.trusted, self.hide, self.look = str(cwd), trusted, set(hide), look
         self.task_id, self.hear, self.scope = None, Hear(), Free()
-        self.granted, self.seen, self.tainted = set(grants()), set(), False
+        self.granted, self.seen, self.tainted, self.stained = set(grants()), set(), False, False
         self.asking = asyncio.Lock()        # una pregunta cada vez
         doors[self.token] = self
 
@@ -104,6 +102,7 @@ class Door:
         doors.pop(self.token, None)
 
     def turn(self, task_id, hear=None, scope=None):
+        self.stained = self.stained or self.tainted       # lo leído antes sigue en la conversación y aún puede sugerir cosas
         self.task_id, self.hear, self.scope, self.tainted = task_id, hear or Hear(), scope or Free(), False
         self.granted = {k for k in self.granted if not k.startswith(SHORT)}
 
@@ -118,18 +117,21 @@ class Door:
             spoken = []
             n = NeedsApproval(_Ask(tool, level), _Args(**args) if args else _Args(), text, hashed)
             loop = asyncio.get_running_loop()
-            ap = await orchestrator.ask_permission(t, self.scope, "core", n, lambda a: spoken.append(loop.create_task(self.hear.asked(text, a))), key=key if level == SUPERVISED and key and not key.startswith(SHORT) else None)
+            ap = await orchestrator.ask_permission(t, self.scope, "core", n, lambda a: spoken.append(loop.create_task(self.hear.asked(text, a))), key=key if level == SUPERVISED and key and not key.startswith(SHORT + TALK) else None)
             await asyncio.gather(*spoken, return_exceptions=True)
             await self.hear.answered()
             return ap
 
     async def permission(self, tool, args):
         """Respuesta para --permission-prompt-tool."""
-        v = await asyncio.to_thread(gate.judge, tool, args, cwd=self.cwd, granted=self.granted, trusted=self.trusted, seen=self.seen, high=high(), tainted=self.tainted, installs=db.get_setting("installs"))
+        v = await asyncio.to_thread(gate.judge, tool, args, cwd=self.cwd, granted=self.granted, trusted=self.trusted, seen=self.seen, high=high(), tainted=self.tainted, stained=self.stained, installs=db.get_setting("installs"))
         if self.look and v.do == gate.ASK or self.look and v.do == gate.ALLOW and tool in ("PowerShell", "Bash") and not await asyncio.to_thread(gate.readonly, str(args.get("command", ""))):
             v = gate.Verdict(gate.DENY, "Este especialista solo mira. Apunta el cambio en tu respuesta final para que lo decida Albert.")
-        if tool == "WebFetch" or tool.startswith("mcp__claude_ai"):
-            self.tainted = True
+        if v.do != gate.DENY:
+            if tool == "WebFetch" or tool.startswith("mcp__") and not tool.startswith("mcp__jarvis"):
+                self.tainted = True
+            elif gate.outside(tool, args, self.cwd, self.trusted):
+                self.stained = True
         ok = v.do == gate.ALLOW
         if v.do == gate.ASK:
             ok = bool(await self.ask(v.text, v.level, f"claude.{tool}", args, key=v.key))
@@ -152,7 +154,7 @@ class Door:
             s = REGISTRY[n].args.model_json_schema()
             out.append({"name": n.replace(".", "_"), "description": REGISTRY[n].description,
                         "inputSchema": {"type": "object", "properties": s.get("properties", {}), "required": s.get("required", []), **({"$defs": s["$defs"]} if "$defs" in s else {})}})
-        return [*out, SHOW, PERMIT]
+        return [*out, visual.TOOL, PERMIT]
 
     async def call(self, name, args):
         """Devuelve (contenido MCP, es_error)."""
@@ -161,13 +163,16 @@ class Door:
         if name == "permiso":
             return _txt(json.dumps(await self.permission(str(args.get("tool_name")), args.get("input") or {}), ensure_ascii=False)), False
         if name == "mostrar":
-            await self.hear.visual(args)
+            try:
+                await self.hear.visual(visual.check(args))
+            except ValueError as e:
+                return _txt(f"No se puede dibujar así: {e}"), True
             return _txt("Ya está en pantalla."), False
         real = next((n for n in NATIVE if n.replace(".", "_") == name and n not in self.hide), None)
         if not real:
             return _txt("Esa herramienta no existe."), True
         try:
-            if self.tainted and real in WARY:
+            if self.tainted and real in WARY or self.stained and real in STICKY and f"charla:{real}" not in self.granted:
                 t = REGISTRY[real]
                 try:
                     what = t.describe(t.args.model_validate(args)) if t.describe else t.description
@@ -175,7 +180,10 @@ class Door:
                     raise ToolError(str(e)[:400]) from e
                 if not await self.ask(f"{what.rstrip('.')}. ¿Lo hago?", SUPERVISED, real, args):
                     return _txt("Albert ha dicho que no."), True
+                self.granted.add(f"charla:{real}")
             r = await self._run(real, args)
+            if real.startswith("browser.") and real != "browser.close":
+                self.tainted = True
         except ToolError as e:
             return _txt(str(e)), True
         if r is None:

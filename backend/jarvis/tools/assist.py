@@ -9,6 +9,31 @@ from .. import db, events, memory, recall
 from . import SUPERVISED, Args, ToolError, here, table, tool
 
 
+class NoArgs(Args):
+    pass
+
+
+@tool("mic.off", "Dejar de escuchar: cierra el micrófono de verdad y no vuelve hasta que Albert lo encienda. Úsala siempre que pida, como sea, que no lo escuches, que te desconectes o privacidad", NoArgs)
+def mic_off(_a):
+    from .. import live
+    live.deafen()
+    return {"text": "Micrófono apagado. Para volver, púlsalo en la ventana."}
+
+
+HELP = (("Al momento", "«¿Cómo va el PC?», «recuérdame mañana a las 9 llamar a Gerard», «abre la calculadora», «sube el volumen»"),
+        ("Pensar", "«Compárame estos dos presupuestos», «redáctame un correo para…», «explícame cómo funciona una bomba de calor»"),
+        ("Ver", "«Enséñamelo en un gráfico», «dibújame cómo se conecta», «hazme una línea de tiempo»"),
+        ("Trabajar por detrás", "«Investiga esto mientras hablamos», «¿qué estás haciendo?», «cancela esa tarea», «continúa»"),
+        ("Recordar", "«Recuerda que…», «¿qué sabes de…?», «¿dónde lo dejamos?»"),
+        ("Cómo te hablo", "«Habla más despacio», «más bajito», «no me molestes», «ten más iniciativa»"),
+        ("Micrófono", "«Silencio» me calla; «deja de escuchar» lo apaga del todo. Vuelve con su botón, con Ctrl+Alt+J o si me escribes"))
+
+
+@tool("help.show", "Enseñar qué se le puede pedir a JARVIS y con qué frases", NoArgs)
+def show_help(_a):
+    return {"text": "Pídeme lo que le pedirías a una persona. Contesto, dibujo, manejo el PC, trabajo por detrás y me acuerdo de lo importante. Te dejo unos ejemplos en pantalla.", "visual": table(["Para", "Prueba a decir"], HELP)}
+
+
 class Q(Args):
     query: str = Field(min_length=2, max_length=300, description="Palabras clave: nombres, temas, siglas. Sin frases hechas")
     kind: Literal["nota", "chat"] | None = Field(None, description="nota = su vault de Obsidian; chat = conversaciones de Claude Code")

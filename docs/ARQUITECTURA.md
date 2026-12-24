@@ -13,7 +13,7 @@ flowchart LR
     R[Intenciones locales]
     T[Herramientas<br>permiso + auditoría]
     B[(SQLite + FTS5<br>Markdown)]
-    V[Conversación de voz<br>FastConformer, Silero, Supertonic]
+    V[Conversación de voz<br>FastConformer, Silero, Pocket TTS]
     S[Programador<br>y vigilancia]
   end
   C[Claude Code<br>con tu plan]
@@ -48,7 +48,7 @@ Máximo: 8 pasos, 15 minutos (sin contar la espera de permiso) y 3 encargos a la
 1. **Espera:** `voice.py` abre el micrófono del PC y busca «Jarvis» con dos oídos: el detector de palabra y la transcripción. Entiende también las órdenes de silencio y de dejar de escuchar.
 2. **Estados del micrófono:** `off`, `standby`, `active`. En `off` el flujo de audio está cerrado, no ignorado, y el estado se guarda.
 3. **Conversación:** `/ws/voice` recibe trozos de 80 ms. `live.py` separa `Talk` (la charla) de `Turn` (cada petición): una petición nueva no espera a la anterior, que se termina por detrás.
-4. **Habla:** cada frase se sintetiza y se envía en cuanto está completa, con el gesto que le toca. La boca se mueve con el audio que suena.
+4. **Habla:** la voz (Pocket TTS) suena mientras se genera, a trozos; `decir.py` escribe cifras, siglas y nombres como se leen y `sound.py` deja cada frase al mismo volumen. Va con el gesto que le toca. La boca se mueve con el audio que suena.
 
 Eventos que mueven la cara: `mode`, `mic`, `say`, `job`, `gesture`. No hay estados inventados por la interfaz.
 
@@ -63,6 +63,11 @@ Eventos que mueven la cara: `mode`, `mic`, `say`, `job`, `gesture`. No hay estad
 | `main.py`, `auth.py` | API, sesión de cada dispositivo, cabeceras de seguridad |
 | `router.py`, `mind.py`, `persona.py` | Respuestas locales, sesión con el modelo y carácter |
 | `live.py`, `voice.py` | Conversación, oído, habla y micrófono |
+| `decir.py`, `sound.py` | Cómo se lee un texto en voz alta y tratamiento del audio |
+| `quien.py` | De quién es la voz (opcional). Filtra; no autoriza nada |
+| `initiative.py` | Cuándo habla sin que le pregunten |
+| `visual.py` | Gráficos y esquemas que acompañan una respuesta |
+| `checks.py` | Estado de cada pieza, para Sistemas |
 | `crew.py`, `work.py`, `orchestrator.py` | Especialistas, cola, trabajos y encargos |
 | `gate.py`, `psast.py`, `door.py` | Qué va sin preguntar, qué se pregunta y qué nunca |
 | `undo.py` | Copias previas y marcha atrás |
@@ -74,6 +79,7 @@ Eventos que mueven la cara: `mode`, `mic`, `say`, `job`, `gesture`. No hay estad
 | Carpeta de `frontend/src` | Qué hace |
 |---|---|
 | `face/` | Rostro de partículas en WebGL2: `rig.ts` los músculos, `live.ts` el estado, `Face.tsx` el dibujo |
+| `Escritorio.tsx`, `Anillo.tsx`, `Fondo.tsx`, `Constelacion.tsx` | Inicio, el aro del día y del equipo, el fondo y el mapa de la memoria |
 | `Presence.tsx`, `Float.tsx` | Ventana flotante y esfera |
 | `store.ts`, `voice.ts`, `mood.ts` | Datos en vivo, audio y ánimo |
 
@@ -93,7 +99,18 @@ Eventos que mueven la cara: `mode`, `mic`, `say`, `job`, `gesture`. No hay estad
 - Un trabajo de código puede leer y editar en su carpeta, pero no ejecutar comandos.
 - La web cargada en la app de Windows solo puede mover, medir y fijar su propia ventana.
 
+- Lo que llega de webs, correos o archivos se marca como ajeno durante toda la conversación: desde ahí, aprender algo, abrir webs nuevas o actuar fuera pregunta siempre. Ninguna herramienta cambia ajustes ni permisos.
+
 **Lo que no cubre:** quien tenga acceso a tu usuario de Windows puede leer `data\`, que no va cifrada (usa BitLocker). Un commit ejecuta los hooks del repositorio: autoriza solo carpetas de confianza.
+
+## Modelos y licencias
+
+| Pieza | Origen | Licencia |
+|---|---|---|
+| Voz natural | Pocket TTS, de Kyutai | CC BY 4.0; voces CC0 o CC BY 4.0 (VCTK y otras, en `voice.py`) |
+| Quién habla | 3D-Speaker CAM++, publicado por k2-fsa | Según su autor, Apache 2.0 |
+
+Se descargan con `python -m jarvis voice-models`, sin cuenta. No van en el repositorio.
 
 ## Desarrollo
 
