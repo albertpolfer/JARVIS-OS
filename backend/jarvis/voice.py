@@ -161,8 +161,8 @@ class Boost:
         rms = float(np.sqrt(np.mean(f * f))) + 1
         self.floor = min(rms, self.floor * 1.01) if rms < self.floor * 3 else self.floor * 1.003      # baja al momento y sube despacio
         self.peak = max(rms, self.peak * .985, 60.0)
-        want = max(1.0, min(12.0, 2200 / self.peak, 260 / max(self.floor, 1)))
-        old, self.gain = self.gain, want if want < self.gain else self.gain + (want - self.gain) * .25
+        want = max(1.0, min(10.0, 1500 / self.peak, 400 / max(self.floor, 1)))
+        old, self.gain = self.gain, want if want < self.gain else self.gain + (want - self.gain) * .1
         return (f * np.linspace(old, self.gain, len(f), dtype=np.float32)).clip(-32000, 32000).astype(np.int16)
 
 
@@ -367,8 +367,8 @@ def canned(text):
 
 # El reconocedor escribe «Jarvis» de muchas maneras: yarvis, y arvis, yar vis, jarris, darvis, karvis, ya vis…
 _NAME = r"(?:(?:(?:y|j|h|g|d|k|c|q|ll|ch|sh|dj|i) ?)?[ae]r+ ?(?:[vbw]it?|ri|vy)[szc]h?|(?:y|ll|j)a ?[vb]is|(?:y|ll|j|dj|ch) ?[ae]r+ ?[dg]i[szt])"
-_AT = re.compile(rf"^(?:(?:oye|hoy(?: es| a)?|hey|ey|eh|ok|okay|y|a|ah|ay|hola|vale|venga|a ver|bueno|perdona|para|espera|no|buenos dias|buenas tardes|buenas noches|buenas)[ ,.!¿?¡]+)?{_NAME}\b[ ,.:;!¿?¡]*")
-_SOFT = re.compile(r"^(?:(?:oye|hey|ey|ok|vale|y|a|no|por favor)[ ,.!]+)?(?:h?ar[bv](?:ey|i|y)s?|hard[iy]s?|harry|yar[bv]i|jar[bv]i|charli[es]*|ya[bv]is?|gar[bv]is?)\b[ ,.:;!¿?¡]*")      # «Harvey», «Hardy»: solo cuentan si detrás viene una orden
+_AT = re.compile(rf"^(?:(?:ya|que|the|te|y a|oye|hoy(?: es| a)?|hey|ey|eh|ok|okay|y|a|ah|ay|hola|vale|venga|a ver|bueno|perdona|para|espera|no|buenos dias|buenas tardes|buenas noches|buenas)[ ,.!¿?¡]+)?{_NAME}\b[ ,.:;!¿?¡]*")
+_SOFT = re.compile(r"^(?:(?:oye|hey|ey|ok|vale|y|a|no|por favor)[ ,.!]+)?(?:h?ar[bv](?:ey|i|y)s?|hard[iy]s?|harry|yar[bv]i|jar[bv]i|charli[es]*|ya[bv]is?|gar[bv]is?|y? ?a?ard[iy]s?)\b[ ,.:;!¿?¡]*")      # «Harvey», «Hardy»: solo cuentan si detrás viene una orden
 _END = re.compile(rf"[ ,.¿?¡!]+{_NAME}[ .!?]*$")
 SILENCE = re.compile(r"^(?:(?:vale|ok|no|oye|jarvis|por favor|ya)[ ,.]+)*(?:silencio|calla(?:te)?|chis+t?|sh+|basta|ya (?:vale|esta)|no hables(?: mas)?|deja de hablar|suficiente)(?:[ ,.]+(?:ya|jarvis|por favor|un (?:rato|momento)))*$")
 # Dejar de escuchar: se dice de mil maneras y tiene que valer cualquiera. Ante la duda, se apaga: encenderlo es un clic.
@@ -378,7 +378,7 @@ _MIC = r"(?:micros?|microfonos?|mic|escucha|oidos?|orejas?)"
 DEAF = re.compile(rf"(?:\b(?:deja(?:d|r|s|me|te|rme|rias?)?|dejes|deje|dejame|para(?:r|s)?|pares|cesa(?:r)?)(?: ya| ahora)?(?: de| tu| el)?(?: estar)? d?e?{_HEAR}{_TAIL}"
                   rf"|\b(?:ya )?no (?:quiero que )?(?:me |nos )?(?:sigas |estes |continues )?(?:escuches|escuchando(?:me)?|oigas|oyendo(?:me)?|grabes){_TAIL}"
                   rf"|\b(?:apaga|apagar|apagues|apagate|desactiva|desactivar|desactives|desactivate|cierra|cerrar|cierres|desconecta|desconectar|desconectes|corta|cortar|quita|quitar|quites|silencia|silenciar|mutea|mutear|para|parar)(?:te|me|lo)? (?:ya )?(?:(?:el|la|tu|tus|los|de|mi) )*{_MIC}{_TAIL}"
-                  rf"|^(?:(?:vale|ok|oye|jarvis|por favor|y|ya|venga|bueno)[ ,.]+)*(?:desconectate|apagate|desactivate|duermete|vete a dormir|a dormir|modo (?:privado|privacidad|sordo)|deja la escucha|microfono (?:apagado|fuera|off)){_TAIL})")
+                  rf"|^(?:(?:vale|ok|oye|jarvis|por favor|y|ya|venga|bueno)[ ,.]+)*(?:(?:des|les) ?conecta(?:te)?|apagate|desactivate|duermete|vete a dormir|a dormir|modo (?:privado|privacidad|sordo)|deja la escucha|microfono (?:apagado|fuera|off)){_TAIL})")
 # «No dejes de escucharme», «¿has dejado de oír?», «¿cómo apago el micrófono?»: hablan de ello, no lo piden.
 _NOT_DEAF = re.compile(r"\bno (?:quiero que |hace falta que |tienes que |puedes )?(?:me )?(?:deje|para|pare|apag|desactiv|cierr|cort|quit|desconect)|\b(?:por que|como|cuando|donde|quien) |\bhas |\bhabias |\bsi (?:te )?(?:apag|dej|desactiv)|\bvolvere? a ")
 TALK = re.compile(r"^(?:(?:vale|ok|oye|jarvis|por favor|y)[ ,.]+)*(?:escucha(?:me)?(?: (?:bien|un (?:rato|momento)))?|(?:activa |abre |pon )?(?:el )?modo (?:de )?conversacion(?: por voz)?|(?:activa |abre |pon )?(?:el )?modo (?:de )?voz|vuelve a (?:escuchar|oir)(?:me)?|(?:ya )?puedes (?:volver a )?escuchar(?:me)?(?: ya| otra vez)?|(?:vamos a hablar|hablemos|charlemos|quiero hablar(?: contigo)?|tenemos que hablar)(?: un rato)?)(?:[ ,.]+(?:jarvis|por favor))*$")
@@ -411,7 +411,7 @@ def alone(text):
     """«Deja de escucharme» sin el nombre, que muchas veces no llega: si la frase es solo eso, vale igual. Apagar de más se arregla con un clic."""
     from .router import norm
     t = norm(text).strip(" ¿?¡!.,")
-    return len(t.split()) <= 9 and bool(re.search(r"escuch\w*(?:me|nos)\b|\bmicro", t)) and order(text) == "deaf"
+    return len(t.split()) <= 9 and bool(re.search(r"escuch\w*(?:me|nos)\b|\bmicro|^(?:quiero que |por favor,? )?(?:deja|dejes|para|pares)(?: ya)? de escuchar$", t)) and order(text) == "deaf"
 
 
 # --- En espera -----------------------------------------------------------------------------

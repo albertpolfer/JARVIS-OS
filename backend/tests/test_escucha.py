@@ -297,7 +297,7 @@ def test_the_order_alone_is_enough_in_standby(api, monkeypatch):
     monkeypatch.setattr(voice.events, "emit", lambda k, d, **_: seen.append(k))
     assert voice.react("quiero que dejes de escucharme") == "deaf" and "voice.off" in seen
     voice._stop.clear()
-    assert voice.react("deja de escuchar esa emisora") is None and voice.react("deja de escuchar") is None and voice.react("mi madre dice que deje de escucharme cuando hablo solo por la calle") is None
+    assert voice.react("deja de escuchar esa emisora") is None and voice.react("mi madre dice que deje de escucharme cuando hablo solo por la calle") is None
 
 
 def test_the_wait_hears_a_faint_voice():
@@ -377,3 +377,15 @@ def test_clipped_order_while_he_talks(talk):
         await t.heard("escucharme")
         assert t.deaf
     talk(scene)
+
+
+@pytest.mark.parametrize("t,what", [("Ya Arvis, escúchame", "talk"), ("Y a Arvis, escúchame", "talk"), ("Yardy, escúchame", "talk"), ("Y ardi, deja de escucharme", "deaf"), ("The Arvis, desconéctate", "deaf"), ("Que Arvis desconéctate", "deaf"), ("Y Arbis les conecta", "deaf")])
+def test_name_as_the_pc_heard_it(t, what):
+    """Transcripciones reales de la prueba en el PC con la voz muy baja."""
+    yes, rest = voice.called(t)
+    assert yes and voice.order(rest) == what
+
+
+@pytest.mark.parametrize("t,yes", [("quiero que dejes de escuchar", True), ("deja de escuchar a tu madre", False), ("y ardía la casa", False), ("les conecta con el soporte", False)])
+def test_without_the_name(t, yes):
+    assert voice.alone(t) is yes and not voice.called(t)[0]

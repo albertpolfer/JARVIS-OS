@@ -24,9 +24,9 @@ class Level:
             p = float(np.mean(x[i:i + n] ** 2))
             if p > max(self.power * .02, 1e-6):         # solo cuenta la voz: los silencios no suben el volumen
                 self.heard += len(x[i:i + n]) / self.rate
-                self.power += (p - self.power) * min(1.0, len(x[i:i + n]) / self.rate / min(1.6, max(.04, self.heard)))
+                self.power += (p - self.power) * min(1.0, len(x[i:i + n]) / self.rate / min(1.1, max(.04, self.heard)))
         want, old = float(np.clip(TARGET / max(self.power, 1e-9) ** .5, .25, 6)), self.gain
-        room = 10 ** (len(x) / self.rate * (30 if self.heard < .5 else 4) / 20)       # como mucho, 4 dB por segundo
+        room = 10 ** (len(x) / self.rate * (30 if self.heard < .5 else 8) / 20)       # como mucho, 8 dB por segundo
         self.gain = min(max(want, old / room), old * room)
         if self.heard > .5:
             _gains[self.voice] = self.gain

@@ -7,7 +7,8 @@ from jarvis import decir, sound
 @pytest.mark.parametrize("a,b", [
     ("Son las 14:30", "Son las dos y media de la tarde"), ("a las 9:00", "a las nueve"), ("a las 21:45", "a las diez menos cuarto de la noche"), ("Tienes 21 reuniones", "Tienes veintiuna reuniones"), ("1 correo", "un correo"), ("21 días", "veintiún días"),
     ("200 personas", "doscientas personas"), ("1.234.567 euros", "un millón doscientos treinta y cuatro mil quinientos sesenta y siete euros"), ("un 3,5", "un tres coma cinco"), ("3.5 gigas", "tres coma cinco gigas"), ("el 24/12", "el veinticuatro de diciembre"),
-    ("en 2026", "en dos mil veintiséis"), ("la CPU va al 12 por ciento", "la ce pe u va al doce por ciento"), ("16 GB de RAM", "dieciséis ge be de RAM"), ("-5 grados", "menos cinco grados"), ("10-12 días", "diez a doce días"), ("0,05", "cero coma cero cinco")])
+    ("en 2026", "en dos mil veintiséis"), ("la CPU va al 12 por ciento", "la cepeú va al doce por ciento"), ("16 GB de RAM", "dieciséis gigas de RAM"), ("-5 grados", "menos cinco grados"), ("10-12 días", "diez a doce días"), ("0,05", "cero coma cero cinco"),
+    ("llama al 932 114 508", "llama al nueve tres dos, uno uno cuatro, cinco cero ocho"), ("1.250,50 €", "mil doscientos cincuenta euros con cincuenta"), ("el disco C está lleno", "el disco cé está lleno"), ("612345678 archivos", "seiscientos doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho archivos"), ("el USB", "el uesebé"), ("vitamina C.", "vitamina C.")])
 def test_spell(a, b):
     assert decir.spell(a) == b
 

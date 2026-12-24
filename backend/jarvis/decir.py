@@ -68,15 +68,42 @@ def _num(m):
 
 
 _LET = dict(zip("ABCDEFGHIJKLMNÑOPQRSTUVWXYZ", "a be ce de e efe ge hache i jota ka ele eme ene eñe o pe cu erre ese te u uve uvedoble equis i-griega zeta".split(), strict=True))
-_WORDS = {"RAM", "SONICWALL", "JARVIS", "ESADE", "IBEX", "NASA", "OTAN", "COVID", "PYME", "PIN", "VIP", "SIM", "IVA", "ISO", "BIOS", "AVE", "OK", "NO", "SI", "SÍ", "YA", "DNI"}
-# Como se dicen aquí. Solo para la voz que lee el castellano al pie de la letra.
-_ALIAS = {"jarvis": "Yárvis", "claude": "Clod", "chrome": "Croum", "teams": "Tims", "outlook": "Áutluc", "spotify": "Espótifai", "github": "Guítjab", "windows": "Uíndous", "powershell": "Páuer-shel", "onedrive": "Uandráiv", "sharepoint": "Sherpóint",
-          "azure": "Ásur", "intune": "Intiún", "youtube": "Yutub", "whatsapp": "Guásap", "google": "Gúguel", "microsoft": "Máicrosoft", "iphone": "áifon", "wifi": "güifi", "wi-fi": "güifi", "email": "imeil", "online": "onláin", "software": "sófgüer", "hardware": "járgüer", "facebook": "Féisbuc",
-          "excel": "Éxel", "word": "Güord", "gmail": "yimeil", "python": "Páiton", "docker": "Dóquer", "linux": "Línux", "edge": "Edch", "megamind": "Megamáind", "steam": "Estím", "netflix": "Nétflix"}
+_WORDS = {"RAM", "SONICWALL", "JARVIS", "ESADE", "IBEX", "NASA", "OTAN", "COVID", "PYME", "PIN", "VIP", "SIM", "IVA", "ISO", "BIOS", "AVE", "OK", "NO", "SI", "TV", "SÍ", "YA", "DNI"}
+# Como se dicen aquí. Solo para la voz que lee el castellano al pie de la letra, y solo los que se entienden mejor así (medido con el reconocedor en el PC).
+_ALIAS = {"jarvis": "Yárvis", "chrome": "Croum", "teams": "Tims", "outlook": "Áutluc", "spotify": "Espótifai", "github": "Guítjab", "powershell": "Páuer-shel", "sharepoint": "Sherpóint",
+          "youtube": "Yutub", "google": "Gúguel", "microsoft": "Máicrosoft", "iphone": "áifon", "wifi": "güifi", "wi-fi": "güifi", "email": "imeil", "online": "onláin", "hardware": "járgüer", "facebook": "Féisbuc",
+          "excel": "Éxel", "gmail": "yimeil", "python": "Páiton", "linux": "Línux", "steam": "Estím", "netflix": "Nétflix"}
+
+
+def _say(letters):
+    """Siglas de un tirón y con el acento al final, como se dicen: CPU, «cepeú»; USB, «uesebé». Letra a letra suenan a deletreo."""
+    names = [_LET[c] for c in letters]
+    last = re.sub(r"[aeiou](?=[^aeiou]*$)" if len(names[-1]) < 3 or letters[-1] in "UQ" else r"[aeiou]", lambda m: m[0].translate(str.maketrans("aeiou", "áéíóú")), names[-1], count=1)
+    return "".join(names[:-1]) + last
+
+
+def _money(m):
+    whole, cents = m[1].replace(".", ""), m[2]
+    word = {"€": ("euro", "euros"), "$": ("dólar", "dólares")}[m[3]]
+    return f"{whole} {word[0] if whole == '1' else word[1]}" + (f" con {int(cents)}" if cents and int(cents) else "")
+
+
+_UNIT = {"GB": "gigas", "MB": "megas", "TB": "teras", "KB": "kas", "GHz": "gigahercios", "MHz": "megahercios", "km": "kilómetros", "kg": "kilos", "cm": "centímetros", "mm": "milímetros", "ms": "milisegundos", "h": "horas", "min": "minutos"}
+
+
+def _phone(m):
+    """Un teléfono se dice cifra a cifra, de tres en tres. «1.612.345.678» no lo es."""
+    d = re.sub(r"\D", "", m[1])
+    if "." in m[1] and not re.fullmatch(r"\d{3}\.\d{2}\.\d{2}\.\d{2}", m[1]) or m[1].isdigit() and re.match(r" (?!es\b|y\b|o\b|para\b|a\b)[a-záéíóú]{3,}", m.string[m.end():]):
+        return m[0]
+    return ", ".join(" ".join(_U[int(c)] for c in d[i:i + 3]) for i in (0, 3, 6))
 
 
 def spell(text):
     """Cifras, horas, fechas y siglas en palabras. Vale para cualquier voz."""
+    text = re.sub(r"(?<![\w.,])(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))? ?([€$])", _money, text)
+    text = re.sub(r"(?<![\w.,])(?:\+34 ?)?([6789]\d{2}[ .]?(?:\d{3}[ .]?\d{3}|\d{2}[ .]?\d{2}[ .]?\d{2}))(?![\w,]|\.\d)", _phone, text)
+    text = re.sub(r"(?<=\d) ?(GB|MB|TB|KB|GHz|MHz|km|kg|cm|mm|ms|h|min)\b(?!/)", lambda m: " " + (_UNIT[m[1]].rstrip("s") if re.search(r"(?<![\d.,])1$", m.string[:m.start()]) else _UNIT[m[1]]), text)
     t = re.sub(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b", lambda m: f"{number(int(m[1])) if m[1] not in ('1', '01') else 'uno'} de {_MES[int(m[2]) - 1]}" + (f" de {number(int(m[3]))}" if m[3] else "") if 1 <= int(m[2]) <= 12 and 1 <= int(m[1]) <= 31 else m[0], text)
     t = re.sub(r"\b(\d{1,2}):(\d{2})(?::\d{2})?(?: ?h(?:oras)?\b)?", _time, t)
     t = re.sub(r"\b(la) 1\b(?![.,:]\d)", r"\1 una", t, flags=re.I)
@@ -84,7 +111,7 @@ def spell(text):
     t = re.sub(r"(?<![\w.,])-(?=\d)", "menos ", t)
     t = re.sub(r"\b1[.ªº]?[ªº]\b", "primero", t)
     t = re.sub(r"(?<![\w])(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)(?![\d])", _num, t)
-    return re.sub(r"\b[A-ZÑ]{2,5}\b", lambda m: m[0] if m[0] in _WORDS or len(m[0]) > 3 and re.search("[AEIOU]", m[0]) else " ".join(_LET[c] for c in m[0]), t)
+    return re.sub(r"\b[A-ZÑ]{2,5}\b", lambda m: m[0] if m[0] in _WORDS or len(m[0]) > 3 and re.search("[AEIOU]", m[0]) else _say(m[0]), re.sub(r"(?<=[a-záéíóúñ] )[B-DF-HJ-NP-TV-XZ]\b(?![.'’])", lambda m: _say(m[0]), t))
 
 
 def plainly(text):
