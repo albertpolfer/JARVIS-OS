@@ -123,6 +123,23 @@ Al dar un permiso puedes marcar que lo recuerde. Los recordados están en Ajuste
 - Cada día se guarda sola una copia de seguridad en `data\backups`.
 - Todo vive en el PC. Una copia legible va a MegaMind, carpeta `12 - Memoria JARVIS`, que se sincroniza con GitHub. Lo que parezca una clave no se copia.
 
+### Volver a la versión anterior
+
+Ensayado el 24/12/2026 con la 2.1.0, en unos 35 segundos. Desde PowerShell, en `F:\JARVIS-OS`:
+
+```powershell
+.\scripts\stop.ps1
+.\.tools\git\cmd\git.exe checkout b765162
+.\.venv\Scripts\python.exe -m pip install -r data\vuelta-2.1.0\paquetes-b765162.txt
+.\scripts\install.ps1 -NoVoice -NoDesktop
+Copy-Item data\vuelta-2.1.0\JARVIS-b765162.exe app\JARVIS.exe -Force
+.\scripts\start.ps1
+```
+
+Eso conserva tus datos de ahora. Si además quieres volver a los de la copia, antes de arrancar: `.\scripts\restore.ps1 -File data\vuelta-2.1.0\jarvis-20261224-163133.zip`. Los que haya se apartan en `data\antes-de-restaurar-…`, no se borran.
+
+Para subir otra vez: `stop.ps1`, `git checkout main`, `update.ps1` y `start.ps1`, en ese orden.
+
 ## Carácter y cerebro
 
 - Ajustes > Carácter: cuánto te vacila y cómo te llama.
