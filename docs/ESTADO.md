@@ -1,19 +1,20 @@
 # Estado
 
-Versión 2.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 Ti.
+Versión 2.1.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 Ti.
 
 ## Probado en ese PC
 
 - **Todas las pruebas automáticas**, en una copia aparte.
 - **«Deja de escuchar»** y sus variantes, con voces de prueba a volumen normal, bajo y muy bajo.
 - **Voz natural:** volumen de cada frase, tiempo hasta el primer sonido y palabras que se entienden mal.
+- **Conversaciones completas con Claude real y voces de prueba**, sin micrófono: entiende, dibuja lo que se le pide y se apaga con «deja de escuchar». Empieza a contestar en unos 2 segundos.
 - **Memoria por significado** y arranque sin conexión una vez descargados los modelos.
 - **Panel:** 60 imágenes por segundo a 1920×1080. Minimizado casi no gasta.
 - **De la 2.0:** conversación con Claude real, tres trabajos a la vez, recordar tras reiniciar, ventana flotante sin marco y transparente.
 
 ## Probado solo en un navegador, simulado o con pruebas automáticas
 
-- Una conversación entera con el micrófono del navegador: atiende, contesta y, con «deja de escuchar», el micrófono se cierra.
+- El micrófono del navegador con una voz grabada: atiende y, con «deja de escuchar», se cierra.
 - El móvil: pantallas, aviso de «no llego al PC» y mensajes que esperan y se entregan al volver.
 - Iniciativa, uso de Claude, Misión y las órdenes a un especialista con `@`.
 - Hacer caso solo a una voz, con nueve voces sintéticas en el PC: acepta siempre las frases largas de la aprendida y rechaza tres de cada cuatro ajenas. Las órdenes de menos de dos segundos pasan siempre, para no ignorar las tuyas. Falta probarlo con personas.
@@ -29,7 +30,7 @@ Versión 2.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 T
 
 - **Micrófono de casa:** llega muy flojo aunque Windows lo tiene al máximo. JARVIS lo compensa, pero de cerca acierta más.
 - **Con el micrófono apagado** no puede oír «vuelve a escuchar»: se enciende con el botón, con Ctrl+Alt+J o escribiéndole.
-- **Volumen:** desde la segunda frase de cada respuesta varía menos de 1 dB. La primera sale según se genera, en unos 0,15 s, y alguna vez queda hasta 5 dB más floja o más fuerte.
+- **Volumen:** desde la segunda frase de cada respuesta varía menos de 1 dB. La primera, menos de 2 dB; con el procesador lleno se midió un caso de 5.
 - **Voces:** están medidas, no escuchadas por una persona: cuál suena mejor lo dices tú en Ajustes > Voz.
 - **Modelo local:** la conexión con LM Studio y Ollama está hecha, pero en ese PC no hay ningún modelo descargado.
 - **Deshacer** cubre archivos. No deshace correos enviados, instalaciones ni ajustes de Windows.
