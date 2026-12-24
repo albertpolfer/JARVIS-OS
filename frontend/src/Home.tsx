@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, CornerDownLeft, PhoneOff, Plus, Square, Trash2, Volume2 } from 'lucide-react'
 import { moodOf } from './mood'
+import { Jobs, jobsOf } from './Jobs'
 import { Face } from './face/Face'
 import { act, api, ask, BUSY, decide, get, openConversation, set, toast, unqueue, useStore, type Approval } from './store'
 import { ago, Btn, Danger, Rich, STATUS, WHERE } from './ui'
@@ -32,7 +33,7 @@ export function Home() {
       {s.approvals.map(a => <Permit key={a.id} a={a} />)}
       {on && <div className="said">{v.visual ? <Show v={v.visual} /> : v.phase === 'listening' && <p className="you">Habla cuando quieras. Puedes interrumpirme.</p>}</div>}
       {!s.approvals.length && !on && <div className="idle-only">
-        {busy[0] ? <a className="row" href="#centro" style={{ textDecoration: 'none', color: 'inherit' }}><span>{busy[0].title}<small>{s.logs[busy[0].id]?.at(-1)?.text ?? STATUS[busy[0].status]}</small></span><span className="tag go">{WHERE[busy[0].execution]}</span></a> : null}
+        {jobsOf(s).length ? <Jobs onOpen={() => { location.hash = 'centro' }} /> : busy[0] ? <a className="row" href="#centro" style={{ textDecoration: 'none', color: 'inherit' }}><span>{busy[0].title}<small>{s.logs[busy[0].id]?.at(-1)?.text ?? STATUS[busy[0].status]}</small></span><span className="tag go">{WHERE[busy[0].execution]}</span></a> : null}
         {next ? <a className="row" href="#centro" style={{ textDecoration: 'none', color: 'inherit' }}><span>{next.title}<small>Tu próxima tarea</small></span><span className="tag">{next.due!.split('-').reverse().slice(0, 2).join('/')}</span></a> : null}
         <div className="row"><span>{s.claude?.text ?? 'Comprobando Claude'}<small>{s.node ? `${s.node.name}, ${s.node.os}` : ''}</small></span></div>
       </div>}
