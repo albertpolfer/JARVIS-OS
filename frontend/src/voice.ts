@@ -38,7 +38,14 @@ function meter(mic?: AudioNode) {
   }
   cancelAnimationFrame(raf); tick()
 }
-function silence() { out?.gain.setTargetAtTime(1, ctx!.currentTime + 0.05, 0.02); for (const s of playing) { s.onended = null; try { s.stop() } catch { /* ya había terminado */ } } playing = new Set(); at = 0 }
+/** Baja un poco la voz mientras se sabe si Albert interrumpe. Pase lo que pase, a los dos segundos vuelve a su sitio. */
+let ducking = 0
+function duck(on: boolean) {
+  clearTimeout(ducking)
+  out!.gain.cancelScheduledValues(ctx!.currentTime); out!.gain.setTargetAtTime(on ? 0.35 : 1, ctx!.currentTime, on ? 0.05 : 0.09)
+  if (on) ducking = window.setTimeout(() => { if (out && ctx) duck(false) }, 2000)
+}
+function silence() { clearTimeout(ducking);  out?.gain.setTargetAtTime(1, ctx!.currentTime + 0.05, 0.02); for (const s of playing) { s.onended = null; try { s.stop() } catch { /* ya había terminado */ } } playing = new Set(); at = 0 }
 /** Los labios siguen a lo que suena: cada frase deja aquí sus sonidos y la hora a la que empieza. */
 const mouth = (text: string, buf: AudioBuffer, t: number) => { speech.line = visemes(text, buf.duration); speech.t0 = t; speech.clock = () => ctx!.currentTime }
 /** Encola un audio justo detrás del anterior, sin huecos. */
@@ -92,7 +99,7 @@ export async function start(call: Call = { mode: 'talk', text: '' }) {
       else if (m.type === 'user') put({ you: m.text, partial: false, jarvis: '', doing: '', visual: null })
       else if (m.type === 'doing') { put({ doing: m.text }); feed('voz', m.text) }
       else if (m.type === 'visual') put({ visual: m.data })
-      else if (m.type === 'duck') out!.gain.setTargetAtTime(m.on ? 0.12 : 1, ctx!.currentTime, 0.03)
+      else if (m.type === 'duck') duck(m.on)
       else if (m.type === 'mode') put({ mode: m.value })
       else if (m.type === 'mic' && !m.on) mute()
       else if (m.type === 'stop') { gen = m.gen; if (playing.size) beat('interrumpido'); silence() }

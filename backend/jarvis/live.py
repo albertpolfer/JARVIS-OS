@@ -13,6 +13,7 @@ import json
 import os
 import re
 import time
+from difflib import get_close_matches
 from concurrent.futures import ThreadPoolExecutor
 
 from . import db, events, improve, mind, orchestrator, proc, router, tools, voice, work
@@ -39,7 +40,17 @@ def words(t):
 def echo(heard, said):
     """¿Lo que entra por el micrófono es la propia voz de JARVIS saliendo por el altavoz?"""
     h, s = words(heard), set(words(said))
-    return bool(h) and sum(w in s for w in h) / len(h) > 0.6
+    # Por el altavoz las palabras llegan rotas: «buenos» puede volver como «buenas» o «bueno». Las parecidas también cuentan.
+    return bool(h) and sum(w in s or len(w) > 3 and bool(get_close_matches(w, s, 1, 0.72)) for w in h) / len(h) > 0.55
+
+
+def deafen():
+    """Apaga el micrófono desde cualquier sitio: una frase escrita, una herramienta del modelo o un botón."""
+    if current and current.loop:
+        asyncio.run_coroutine_threadsafe(current.off(), current.loop)
+    else:
+        voice.stop_wake()
+        events.emit("voice.off", {}, persist=False)
 
 
 # «753 a. C.», «el Sr. Pérez», «1. Primero»: ese punto no acaba la frase.
@@ -121,6 +132,7 @@ class Talk:
         self.lock = asyncio.Lock()
         self.state = ""
         self.ducked = self.deaf = False
+        self.loop = None
         self.times = {}
 
     def trace(self, turn, **ms):
@@ -202,7 +214,7 @@ class Talk:
         global current
         if current:
             await current.close("Has abierto la conversación en otro dispositivo.")
-        current = self
+        current, self.loop = self, asyncio.get_running_loop()
         voice.occupied(True)
         proc.full_speed(True)
         order = voice.order(self.first) if self.first else None
@@ -322,14 +334,17 @@ class Talk:
         if len(x) != voice.CHUNK or self.deaf:
             return
         got = await asyncio.get_running_loop().run_in_executor(self.pool, self.ear.feed, x)
-        # En cuanto Albert empieza a hablar, bajo la voz; si son palabras suyas y no eco, me callo del todo.
-        if self.playing and not self.ducked and self.ear.on and self.ear.talked >= 3:
-            self.ducked = True
-            await self.send("duck", on=True)
         for kind, text in got:
             said = " ".join(self.sent[-4:])
             if kind != "speech" and self.playing and echo(text, said):
+                if kind == "final" and self.ducked:     # era yo mismo por el altavoz: el volumen vuelve a su sitio
+                    self.ducked = False
+                    await self.send("duck", on=False)
                 continue
+            # Con la primera palabra que no es eco, bajo un poco la voz; con la segunda, me callo.
+            if kind == "partial" and self.playing and not self.ducked and words(text):
+                self.ducked = True
+                await self.send("duck", on=True)
             if kind == "final" and self.ducked:
                 self.ducked = False
                 await self.send("duck", on=False)
@@ -377,6 +392,8 @@ class Talk:
 
     async def off(self):
         """«Deja de escuchar»: el micrófono se cierra antes de despedirse, y no vuelve hasta que Albert lo encienda a mano."""
+        if self.deaf:
+            return
         self.deaf = True
         await self.send("mic", on=False)
         await asyncio.to_thread(voice.stop_wake)

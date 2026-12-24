@@ -13,7 +13,7 @@ from . import db, gate, orchestrator, undo
 from .tools import ALWAYS, REGISTRY, SUPERVISED, NeedsApproval, ToolError, audit, execute, here
 
 # Lo que Claude ya hace mejor con sus herramientas (archivos, Git, PowerShell, web) no se repite aquí.
-NATIVE = ["system.status", "system.processes", "azure.query", "todo.create", "todo.list", "todo.done", "reminder.create", "schedule.create", "project.list",
+NATIVE = ["mic.off", "system.status", "system.processes", "azure.query", "todo.create", "todo.list", "todo.done", "reminder.create", "schedule.create", "project.list",
           "recall.search", "recall.chats", "recall.read", "memory.learn", "skill.find", "pc.open", "pc.windows", "pc.window", "pc.volume", "pc.media", "pc.brightness",
           "screen.see", "screen.act", "browser.go", "browser.read", "browser.click", "browser.type", "browser.close", "work.start", "work.plan", "work.list", "work.control", "work.undo", "work.progress", "files.batch", "memory.versions", "memory.restore", "self.improve", "self.rollback"]
 SHOW = {"name": "mostrar", "description": "Enseñar a Albert en pantalla una tabla (table), barras (bars) o pasos (steps) mientras lo resumes de palabra.",

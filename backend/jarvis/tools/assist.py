@@ -9,6 +9,17 @@ from .. import db, events, memory, recall
 from . import SUPERVISED, Args, ToolError, here, table, tool
 
 
+class NoArgs(Args):
+    pass
+
+
+@tool("mic.off", "Dejar de escuchar: cierra el micrófono de verdad y no vuelve hasta que Albert lo encienda. Úsala siempre que pida, como sea, que no lo escuches, que te desconectes o privacidad", NoArgs)
+def mic_off(_a):
+    from .. import live
+    live.deafen()
+    return {"text": "Micrófono apagado. Para volver, púlsalo en la ventana."}
+
+
 class Q(Args):
     query: str = Field(min_length=2, max_length=300, description="Palabras clave: nombres, temas, siglas. Sin frases hechas")
     kind: Literal["nota", "chat"] | None = Field(None, description="nota = su vault de Obsidian; chat = conversaciones de Claude Code")

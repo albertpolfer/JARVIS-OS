@@ -286,7 +286,16 @@ _NAME = r"(?:(?:(?:y|j|h|g|d|k|c|q|ll|ch|sh|dj|i) ?)?[ae]r+ ?(?:[vbw]it?|ri|vy)[
 _AT = re.compile(rf"^(?:(?:oye|hoy(?: es| a)?|hey|ey|eh|ok|okay|y|a|ah|ay|hola|vale|venga|a ver|bueno|perdona|para|espera|no|buenos dias|buenas tardes|buenas noches|buenas)[ ,.!¿?¡]+)?{_NAME}\b[ ,.:;!¿?¡]*")
 _END = re.compile(rf"[ ,.¿?¡!]+{_NAME}[ .!?]*$")
 SILENCE = re.compile(r"^(?:(?:vale|ok|no|oye|jarvis|por favor|ya)[ ,.]+)*(?:silencio|calla(?:te)?|chis+t?|sh+|basta|ya (?:vale|esta)|no hables(?: mas)?|deja de hablar|suficiente)(?:[ ,.]+(?:ya|jarvis|por favor|un (?:rato|momento)))*$")
-DEAF = re.compile(r"^(?:(?:vale|ok|oye|jarvis|por favor|y|ya)[ ,.]+)*(?:deja(?:me)? (?:ya )?de (?:escuchar(?:me|nos)?|oir(?:me|nos)?)|no (?:me |nos )?escuches(?: mas)?|(?:apaga|desactiva|cierra|desconecta|corta|quita)(?:te)? (?:el |la )?(?:micro(?:fono)?|escucha|oido)|deja la escucha)(?:[ ,.]+(?:ya|jarvis|por favor))*$")
+# Dejar de escuchar: se dice de mil maneras y tiene que valer cualquiera. Ante la duda, se apaga: encenderlo es un clic.
+_TAIL = r"(?:[ ,.]+(?:ya|jarvis|por favor|ahora(?: mismo)?|vale|gracias|venga|anda|hombre|todo|nada|mas|a mi|conversar|de una vez|de momento|por (?:ahora|hoy|un rato)|un (?:rato|momento|poco)|hasta .{1,30}|que .{1,40}|cuando .{1,30}|y .{1,30}|si .{1,20}))*[ .]*$"
+_HEAR = r"(?:escuch(?:ar|a|ando|es|e|as)(?:me|nos|te)?|esc?uchar(?:me)?|oir(?:me|nos)?|oyendo(?:me|nos)?|grabar(?:me|nos)?|grabando(?:me)?)"
+_MIC = r"(?:micros?|microfonos?|mic|escucha|oidos?|orejas?)"
+DEAF = re.compile(rf"(?:\b(?:deja(?:d|r|s|me|te|rme|rias?)?|dejes|deje|dejame|para(?:r|s)?|pares|cesa(?:r)?)(?: ya| ahora)?(?: de| tu| el)?(?: estar)? {_HEAR}{_TAIL}"
+                  rf"|\b(?:ya )?no (?:quiero que )?(?:me |nos )?(?:sigas |estes |continues )?(?:escuches|escuchando(?:me)?|oigas|oyendo(?:me)?|grabes){_TAIL}"
+                  rf"|\b(?:apaga|apagar|apagues|apagate|desactiva|desactivar|desactives|desactivate|cierra|cerrar|cierres|desconecta|desconectar|desconectes|corta|cortar|quita|quitar|quites|silencia|silenciar|mutea|mutear|para|parar)(?:te|me|lo)? (?:ya )?(?:(?:el|la|tu|tus|los|de|mi) )*{_MIC}{_TAIL}"
+                  rf"|^(?:(?:vale|ok|oye|jarvis|por favor|y|ya|venga|bueno)[ ,.]+)*(?:desconectate|apagate|desactivate|duermete|vete a dormir|a dormir|modo (?:privado|privacidad|sordo)|deja la escucha|microfono (?:apagado|fuera|off)){_TAIL})")
+# «No dejes de escucharme», «¿has dejado de oír?», «¿cómo apago el micrófono?»: hablan de ello, no lo piden.
+_NOT_DEAF = re.compile(r"\bno (?:quiero que |hace falta que |tienes que |puedes )?(?:me )?(?:deje|para|pare|apag|desactiv|cierr|cort|quit|desconect)|\b(?:por que|como|cuando|donde|quien) |\bhas |\bhabias |\bsi (?:te )?(?:apag|dej|desactiv)|\bvolvere? a ")
 TALK = re.compile(r"^(?:(?:vale|ok|oye|jarvis|por favor|y)[ ,.]+)*(?:escucha(?:me)?(?: (?:bien|un (?:rato|momento)))?|(?:activa |abre |pon )?(?:el )?modo (?:de )?conversacion(?: por voz)?|(?:vamos a hablar|hablemos|charlemos|quiero hablar(?: contigo)?|tenemos que hablar)(?: un rato)?)(?:[ ,.]+(?:jarvis|por favor))*$")
 
 
@@ -308,7 +317,7 @@ def order(text):
     """Qué se le pide al propio oído: silence, deaf, talk o None."""
     from .router import norm
     t = norm(text).strip(" ¿?¡!.,")
-    return "deaf" if DEAF.match(t) else "talk" if TALK.match(t) else "silence" if SILENCE.match(t) else None
+    return "deaf" if len(t.split()) < 24 and DEAF.search(t) and not _NOT_DEAF.search(t) else "talk" if TALK.match(t) else "silence" if SILENCE.match(t) else None
 
 
 # --- En espera -----------------------------------------------------------------------------

@@ -120,6 +120,10 @@ def match(text, now=None):
     def use(agent, tool, **args):
         return {"agent": agent, "tool": tool, "args": args}
 
+    from . import voice
+    if voice.order(raw) == "deaf":      # también escrito
+        return use("core", "mic.off")
+
     if re.fullmatch(r"(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|jarvis)( jarvis)?", t):
         h = (now or datetime.now()).hour
         return {"reply": ("Buenas noches" if h < 6 or h >= 21 else "Buenos días" if h < 14 else "Buenas tardes") + ", Albert. ¿Qué necesitas?"}

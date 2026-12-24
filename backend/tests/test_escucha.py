@@ -228,3 +228,53 @@ def test_an_abbreviation_does_not_end_the_sentence():
     assert live.split("Roma nació en el 753 a. C. según la tradición. Luego creció", False)[0] == "Roma nació en el 753 a. C. según la tradición."
     assert live.split("Llama el Sr. Pérez. Dice que sí", False)[0] == "Llama el Sr. Pérez."
     assert live.split("Vale. Voy", False)[0] == "Vale." and live.split("Vamos a. C", False)[0] is None
+
+
+def test_stop_listening_however_he_says_it():
+    for t in ("para de escuchar", "para de escucharme", "quiero que dejes de escucharme", "puedes dejar de escuchar", "¿Puedes dejar de escucharme un rato?", "no quiero que me escuches", "desconéctate", "deja de escucharme ahora",
+              "deja ya de escuchar", "Vale, gracias. Ya puedes dejar de escuchar.", "no me escuches", "ya no me escuches más", "no sigas escuchando", "apaga el micro", "apágame el micrófono", "cierra el micrófono, por favor", "quita el micro ya",
+              "Jarvis deja de escucha", "deja escuchar", "apaga la escucha", "deja de oírme", "deja de grabarme", "corta el micrófono y descansa", "silencia tu micrófono", "duérmete", "deja de escucharme hasta que yo te diga",
+              "te estoy diciendo que dejes de escucharme", "que dejes de escuchar", "quiero que apagues el micrófono", "deja de estar escuchando"):
+        assert voice.order(voice.called(t)[1]) == "deaf", t
+    for t in ("no dejes de escucharme", "¿has dejado de escucharme?", "¿cómo apago el micrófono?", "¿por qué no me escuchas?", "deja de escuchar a tu madre", "apaga el ordenador", "para la música", "¿me escuchas?", "apaga la luz del salón",
+              "no quiero que dejes de escuchar", "cierra el navegador", "quita el volumen", "he dejado de escuchar podcasts", "escúchame"):
+        assert voice.order(t) != "deaf", t
+
+
+def test_his_own_echo_does_not_leave_the_voice_low(talk):
+    async def scene(t, drain):
+        sock = t.sock
+        import numpy as np
+        t.playing, t.sent = True, ["He revisado el ordenador y está todo en orden."]
+        got = []
+        t.ear = SimpleNamespace(on=True, talked=9, text="", feed=lambda x: got.pop(0) if got else [])
+        raw = np.zeros(voice.CHUNK, np.int16).tobytes()
+        got += [[("speech", "")], [("partial", "revisando el ordenado")], [("final", "he revisado el ordenador")]]
+        for _ in range(3):
+            await t._audio(raw)
+        assert not sock.of("duck") and t.playing          # eco: ni baja ni se calla
+        got += [[("partial", "oye")], [("final", "todo en orden")]]
+        for _ in range(2):
+            await t._audio(raw)
+        assert [m["on"] for m in sock.of("duck")] == [True, False]
+        t.ear = None
+    talk(scene)
+
+
+def test_the_model_can_close_the_ear(talk):
+    from jarvis.tools import assist
+
+    async def scene(t, drain):
+        sock = t.sock
+        t.loop, live.current = asyncio.get_running_loop(), t
+        await asyncio.to_thread(assist.mic_off, assist.NoArgs())
+        await asyncio.sleep(0.3)
+        live.current = None
+        assert t.deaf and sock.of("mic") == [{"type": "mic", "on": False}]
+    talk(scene)
+    assert router_hit("Deja de escucharme") == "mic.off"
+
+
+def router_hit(t):
+    from jarvis import router
+    return router.match(t)["tool"]
