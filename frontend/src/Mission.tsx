@@ -4,9 +4,10 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, ArrowRight, ChevronDown, Pin } from 'lucide-react'
 import { Activity } from './Activity'
+import { Jobs, jobsOf } from './Jobs'
 import { Permit } from './Home'
-import { coreMood, LABEL } from './mood'
-import { NeuralCore } from './NeuralCore'
+import { LABEL, moodOf } from './mood'
+import { Face } from './face/Face'
 import { act, api, BUSY, useStore } from './store'
 import { ago, Btn, Meter, STATUS } from './ui'
 import { useVoice } from './voice'
@@ -34,7 +35,7 @@ function Module({ id, side, children, wide, first, last, folded, pinned, onMove,
 export function Mission() {
   const s = useStore(x => x), v = useVoice(), [p, setP] = useState(prefs), [more, setMore] = useState(false)
   const save = (n: typeof p) => { setP(n); try { localStorage.setItem(KEY, JSON.stringify(n)) } catch { /* sin espacio */ } }
-  const mood = coreMood(s, v), busy = s.tasks.filter(t => BUSY.includes(t.status)), m = s.metrics
+  const mood = moodOf(s, v), busy = s.tasks.filter(t => BUSY.includes(t.status)), m = s.metrics
   const comms = useMemo(() => s.feed.filter(f => COMMS.test(f.text) || COMMS.test(f.kind === 'herramienta' ? f.text : '')).slice(-6).reverse(), [s.feed])
   const web = useMemo(() => s.feed.filter(f => /^browser\.|navegador|^WebSearch|buscando en internet|leyendo una página/i.test(f.text)).slice(-8).reverse(), [s.feed])
   const unread = s.notifications.filter(n => !n.read)
@@ -48,18 +49,19 @@ export function Mission() {
   const body = (id: Id): { node: ReactNode; side?: ReactNode; wide?: boolean } => {
     switch (id) {
       case 'command': return { wide: true, node: <div className="cmd">
-        <div className="cmd-core"><NeuralCore mood={mood} jobs={busy.length} /><b aria-live="polite">{LABEL[mood]}</b></div>
+        <div className="cmd-core"><Face mood={mood} /><b aria-live="polite">{LABEL[mood]}</b></div>
         <dl>
           <div><dt>Encargos en marcha</dt><dd>{busy.length}</dd></div><div><dt>Permisos pendientes</dt><dd className={s.approvals.length ? 'hot' : ''}>{s.approvals.length}</dd></div>
           <div><dt>Avisos sin leer</dt><dd>{unread.length}</dd></div><div><dt>Dispositivos conectados</dt><dd>{s.devices.filter(d => d.online).length}</dd></div></dl>
         <ul className="apps" aria-label="Conectado">{[
           [s.claude?.text ?? 'Comprobando Claude', !!s.claude?.ready], [s.node ? `${s.node.name} · ${s.node.os}` : 'Tu PC', s.link === 'online'],
-          ['Oído', !!s.voice?.stt], ['Voz', !!s.voice?.tts], ['«Hey Jarvis»', s.voice?.state === 'waiting']].map(([t, ok]) => <li key={String(t)} className={ok ? 'ok' : ''}>{t}</li>)}</ul>
+          ['Oído', !!s.voice?.stt], ['Voz', !!s.voice?.tts], ['Escucha de «Jarvis»', !!s.voice && s.voice.state !== 'off'], ['MegaMind', !!s.vault?.at && s.vault.ok]].map(([t, ok]) => <li key={String(t)} className={ok ? 'ok' : ''}>{t}</li>)}</ul>
       </div> }
       case 'activity': return { node: <><Activity open bare max={20} />{!s.feed.length && <p className="empty">Cuando pida algo, aquí verás cada paso que dé de verdad.</p>}</> }
       case 'automation': return { side: <a className="tag go" href="#centro">Abrir</a>, node: <>
         {s.approvals.map(a => <Permit key={a.id} a={a} />)}
-        {busy.filter(t => t.status !== 'awaiting_approval').map(t => <div className="job" key={t.id}><span><b>{t.title}</b><small>{s.drafts[t.id]?.doing ?? s.logs[t.id]?.at(-1)?.text ?? STATUS[t.status]}</small></span><i className="bar" aria-hidden /><Btn kind="bare" onClick={() => act(api(`/tasks/${t.id}/cancel`, 'POST'))}>Parar</Btn></div>)}
+        <Jobs onOpen={() => { location.hash = 'centro' }} />
+        {busy.filter(t => t.status !== 'awaiting_approval' && !jobsOf(s).some(([j]) => j.task_id === t.id)).map(t => <div className="job" key={t.id}><span><b>{t.title}</b><small>{s.drafts[t.id]?.doing ?? s.logs[t.id]?.at(-1)?.text ?? STATUS[t.status]}</small></span><i className="bar" aria-hidden /><Btn kind="bare" onClick={() => act(api(`/tasks/${t.id}/cancel`, 'POST'))}>Parar</Btn></div>)}
         {!busy.length && !s.approvals.length && <p className="empty">Nada en marcha ahora mismo.</p>}
         {s.schedules.filter(x => x.enabled).slice(0, 3).map(x => <div className="job dim" key={x.id}><span><b>{x.title}</b><small>{x.cron ?? x.run_at ?? ''}</small></span></div>)}
         {s.tasks.filter(t => !BUSY.includes(t.status)).slice(0, 4).map(t => <div className="job dim" key={t.id}><span><b>{t.title}</b><small>{STATUS[t.status]} · {ago(t.finished)}</small></span></div>)}</> }
@@ -70,7 +72,7 @@ export function Mission() {
       case 'browser': return { node: <>{web.map(f => <div className="job dim" key={f.id}><span><b>{f.text}</b><small>{new Date(f.at).toLocaleTimeString('es-ES')}{f.ms != null ? ` · ${f.ms} ms` : ''}</small></span></div>)}
         {!web.length && <p className="empty">JARVIS no ha usado el navegador en esta sesión.</p>}</> }
       case 'system': return { side: <a className="tag go" href="#sistemas">Abrir</a>, node: m ? <>
-        <Meter label="CPU" value={m.cpu} /><Meter label="RAM" value={m.ram} text={`${Math.round(m.ram_used / 1e9 * 10) / 10} de ${Math.round(m.ram_total / 1e9)} GB`} /><Meter label="Disco" value={m.disk} />
+        <Meter label="CPU" value={m.cpu} /><Meter label="RAM" value={m.ram} text={`${Math.round(m.ram_used / 1e9 * 10) / 10} de ${Math.round(m.ram_total / 1e9)} GB`} />{m.gpu && <Meter label="GPU" value={m.gpu.pct} text={`${Math.round(m.gpu.pct)} %${m.gpu.temp ? `, ${m.gpu.temp} °C` : ''}`} />}<Meter label="Disco" value={m.disk} />
         {m.battery != null && <Meter label={m.plugged ? 'Batería (cargando)' : 'Batería'} value={m.battery} />}</> : <p className="empty">Aún no hay datos del PC.</p> }
       case 'memory': return { side: <a className="tag go" href="#memoria">Abrir</a>, node: <>
         <small>Conversación activa</small><p>{s.conversations.find(c => c.id === s.current)?.title ?? 'Conversación nueva'}</p>

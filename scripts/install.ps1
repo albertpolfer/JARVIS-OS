@@ -15,7 +15,7 @@ function Need($Cmd, $Id, $Name) {
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
     if (-not (Get-Command $Cmd -ErrorAction SilentlyContinue)) { throw "Instala $Name, abre otra ventana y repite." }
 }
-Need git Git.Git Git
+if (-not (Test-Native { git --version })) { & "$PSScriptRoot\install-git.ps1"; $env:Path = "$Root\.tools\git\cmd;$env:Path" }
 Need node OpenJS.NodeJS.LTS Node.js
 if (-not (Test-Path $Py)) {
     Need py Python.Python.3.12 'Python 3.12'

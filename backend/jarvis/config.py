@@ -4,6 +4,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(os.environ.get("JARVIS_DATA") or ROOT / "data").resolve()
+if (_GIT := ROOT / ".tools/git/cmd").is_dir():       # Git propio (scripts/install-git.ps1): va antes que el del sistema, que puede estar dañado
+    os.environ["PATH"] = f"{_GIT}{os.pathsep}{os.environ.get('PATH', '')}"
 HOST = "127.0.0.1"  # Nunca se abre a la red: el acceso remoto pasa por Tailscale Serve.
 PORT = int(os.environ.get("JARVIS_PORT", "8787"))
 WEB = ROOT / "frontend" / "dist"

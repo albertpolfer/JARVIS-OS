@@ -1,0 +1,54 @@
+/* La ventana flotante: rostro, luz y texto sobre el escritorio. Sin marco ni barra de título. */
+:root { --tono: #6fbdff }
+.px { --tono: #6fbdff; position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; padding: 6px 10px 12px; container-type: size; color: var(--ink); user-select: none; overflow: hidden }
+.px.listening { --tono: #5cf2ea } .px.thinking { --tono: #9a8fff } .px.working { --tono: #73a8ff } .px.speaking { --tono: #a0deff } .px.attention { --tono: #ffb85c } .px.muted, .px.offline { --tono: #8090ad }
+.px-stage { position: relative; flex: 1 0 0; min-height: min(44cqh, 330px); width: 100%; display: grid; place-items: center }
+.px-stage .rostro { position: relative; height: 100%; width: 100%; max-height: 100cqw; pointer-events: none }
+.px-aura { position: absolute; height: min(100%, 100cqw); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, rgba(3, 7, 15, .95) 0, rgba(4, 9, 19, .92) 58%, rgba(5, 12, 26, .55) 80%, transparent 97%) }
+.px-aura::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(closest-side, transparent 60%, color-mix(in srgb, var(--tono) 13%, transparent) 84%, transparent 97%); transition: background .5s }
+.px-halo { position: absolute; height: min(100%, 100cqw); aspect-ratio: 1; fill: none; stroke: var(--tono); stroke-linecap: round; opacity: .55; transition: opacity .4s, stroke .5s; overflow: visible }
+.px-halo.on { opacity: 1 } .px-halo .fino { stroke-width: .25; opacity: .5 } .px-halo .borde { stroke-width: .7; filter: drop-shadow(0 0 2px var(--tono)) } .px-halo .via { stroke-width: 1.1; opacity: .16 } .px-halo .valor { stroke-width: 1.1; filter: drop-shadow(0 0 1.6px var(--tono)) } .px-halo g path { transition: d .8s } .px-halo g.alto { stroke: var(--hot) }
+.px-hit { position: absolute; height: min(74%, 74cqw); aspect-ratio: .8; border: 0; background: none; border-radius: 50%; cursor: pointer; touch-action: none; outline-offset: -4px }
+.px-bar { position: absolute; top: 2px; right: 0; display: flex; gap: 0; padding: 2px; border-radius: 10px; background: rgba(5, 10, 20, .72); opacity: 0; transform: translateY(-4px); transition: opacity .22s, transform .22s }
+.near .px-bar, .px-bar:focus-within { opacity: 1; transform: none } .px-bar .btn { min-height: 30px; min-width: 30px; padding: 4px; border: 0 } .px-bar .btn[aria-pressed=true] { color: var(--tono) }
+.px-say { flex: none; width: 100%; text-align: center; display: grid; justify-items: center; gap: 5px; margin-top: -4px; padding-bottom: 8px; text-shadow: 0 1px 3px #000, 0 0 14px rgba(0, 0, 0, .95), 0 0 3px #000 }
+.px-state { display: inline-flex; align-items: center; gap: 9px; max-width: 100%; padding: 3px 13px; border-radius: 99px; background: rgba(5, 10, 20, .66); font-size: 13px; font-stretch: 118%; letter-spacing: .05em; color: color-mix(in srgb, var(--tono) 62%, #fff) }
+.px-state i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tono); box-shadow: 0 0 9px var(--tono) } .listening .px-state i, .working .px-state i, .thinking .px-state i { animation: px-late 1.4s ease-in-out infinite } .muted .px-state i { background: none; box-shadow: inset 0 0 0 1.5px var(--hot) }
+@keyframes px-late { 50% { opacity: .3 } }
+.px-line { max-width: 44ch; padding: 6px 13px; border-radius: 12px; background: rgba(5, 10, 20, .7); font-size: 15px; line-height: 1.38; color: var(--ice); text-wrap: balance } .px-line.you { color: var(--dim) } .px-line.soft { opacity: .8 }
+.px-panels { flex: 0 1 auto; width: 100%; max-width: 520px; overflow: hidden auto; display: flex; flex-direction: column; gap: 8px; scrollbar-width: none }
+.px-p { position: relative; flex: none; padding: 11px 14px 12px; border-radius: 14px; background: linear-gradient(160deg, rgba(14, 24, 42, .9), rgba(6, 11, 21, .92)); overflow-wrap: anywhere; user-select: text }
+.px-p::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; background: linear-gradient(140deg, color-mix(in srgb, var(--tono) 55%, transparent), rgba(140, 180, 255, .1) 38%, rgba(140, 180, 255, .06) 70%, color-mix(in srgb, var(--tono) 30%, transparent)); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0) }
+.px-p > header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px } .px-p > header h2 { flex: 1; font-size: 13px; font-weight: 500; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .px-p > header .btn { min-height: 26px; min-width: 26px; padding: 2px; border: 0 }
+.px-respuesta { font-size: 15px } .px-respuesta .rich, .px-visual > * { max-height: 46cqh; overflow: auto } .px-permiso { padding: 0; background: none } .px-permiso::before { display: none } .px-permiso .permit { background: linear-gradient(160deg, rgba(58, 38, 12, .95), rgba(20, 14, 8, .95)) }
+.px-aviso { font-size: 14px; color: var(--ice) } .px-link { background: none; border: 0; padding: 0; color: var(--cyan); font: inherit; cursor: pointer; text-decoration: underline }
+.px-pc { display: flex; gap: 20px; margin-bottom: 6px } .px-pc span { display: grid; font-size: 12px; color: var(--dim) } .px-pc b { font-size: 25px; font-weight: 300; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums } .px-pc .alto b { color: var(--hot) } .px-equipo small { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .px-equipo small.late { color: var(--hot) }
+.px-ask { flex: none; width: 100%; max-width: 520px; margin-top: 8px; display: flex; align-items: flex-end; gap: 2px; padding: 3px 5px; border-radius: 22px; background: rgba(6, 11, 21, .84); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tono) 22%, transparent); opacity: .62; transition: opacity .25s, box-shadow .25s } .near .px-ask, .px-ask:focus-within { opacity: 1; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tono) 55%, transparent) }
+.px-ask textarea { flex: 1; min-height: 38px; padding: 8px 4px; border: 0; background: none; box-shadow: none; resize: none; font-size: 15px; line-height: 1.4; user-select: text } .px-ask textarea:focus { box-shadow: none }
+.px-ask textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.px-ask .btn { min-height: 38px; min-width: 38px; padding: 6px; border: 0; border-radius: 50% } .px-mic { color: var(--tono) } .px-mic.on { background: var(--tono); color: #04101c } .px-mic.off { color: var(--hot) } .px-go { background: var(--tono); color: #04101c } .px-dim { opacity: .7 }
+.px-grip { position: absolute; width: 20px; height: 20px; opacity: 0; transition: opacity .25s; z-index: 3 } .near .px-grip { opacity: .75 } .px-grip::after { content: ""; position: absolute; width: 10px; height: 10px; border: solid var(--tono); border-width: 0 }
+.px-grip.nw { top: 0; left: 0; cursor: nw-resize } .px-grip.nw::after { top: 3px; left: 3px; border-width: 1px 0 0 1px } .px-grip.ne { top: 0; right: 0; cursor: ne-resize } .px-grip.ne::after { top: 3px; right: 3px; border-width: 1px 1px 0 0 }
+.px-grip.sw { bottom: 0; left: 0; cursor: sw-resize } .px-grip.sw::after { bottom: 3px; left: 3px; border-width: 0 0 1px 1px } .px-grip.se { bottom: 0; right: 0; cursor: se-resize } .px-grip.se::after { bottom: 3px; right: 3px; border-width: 0 1px 1px 0 }
+.px-bar { right: 16px }
+/* Ancha: el rostro a un lado y los paneles al otro. */
+@container (min-width: 700px) {
+  .px-stage { align-self: flex-start; width: 52cqw } .px-say { align-self: flex-start; width: 52cqw } .px-ask { align-self: flex-start; width: calc(52cqw - 20px); margin-left: 10px }
+  .px-panels { position: absolute; top: 44px; right: 14px; width: 44cqw; max-width: none; max-height: calc(100cqh - 70px) }
+}
+
+/* Trabajos en segundo plano */
+.jb { position: relative; display: flex; align-items: center; gap: 6px; padding: 7px 0 10px; width: 100% } .jb + .jb { border-top: 1px solid rgba(120, 170, 230, .1) }
+.jb-t { flex: 1; display: grid; gap: 1px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0 } .jb-t b { font-weight: 500; font-size: 15px } .jb-t b, .jb-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .jb-t small { font-size: 13px } .jb-t small em { font-style: normal; color: var(--tono); margin-right: 8px } .jb-t:hover b { color: var(--ice) }
+.jb-c { display: flex } .jb-c .btn, .px-p > header .btn, .px-bar .btn, .px-dim { background: none } .jb-c .btn { min-height: 30px; min-width: 30px; padding: 4px; border: 0 }
+.jb-p { position: absolute; left: 0; right: 0; bottom: 4px; height: 2px; background: rgba(120, 170, 230, .14); overflow: hidden } .jb-p em { display: block; height: 100%; background: var(--tono); box-shadow: 0 0 8px var(--tono); transition: width .6s } .jb-p.sin em { width: 35% !important; animation: jb 1.5s ease-in-out infinite alternate } .jb.paused .jb-p em { background: var(--dim); box-shadow: none } .jb.old { opacity: .75; padding-bottom: 8px; display: grid }
+@keyframes jb { to { margin-left: 65% } }
+
+/* Rostro donde antes estaba la esfera */
+.rostro { display: block; width: 100%; height: 100% } .core .rostro { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto }
+.fl-orb .rostro { width: 72px; height: 72px; border-radius: 50%; background: radial-gradient(closest-side, rgba(3, 7, 15, .9), rgba(4, 9, 19, .82) 78%, transparent) } .gate .core { position: relative }
+
+/* Centro de control sin marco de Windows */
+.sin-marco { height: 100dvh; display: grid; grid-template-rows: 36px minmax(0, 1fr); box-shadow: inset 0 0 0 1px rgba(120, 180, 255, .2) } .sin-marco .app { height: 100% }
+.marco { display: flex; align-items: center; padding: 0 4px 0 16px; font-size: 13px; color: var(--dim); user-select: none; cursor: default } .marco span { flex: 1; align-self: stretch; display: flex; align-items: center } .marco .btn { min-height: 30px; min-width: 40px; padding: 4px; border: 0; border-radius: 6px } .marco .btn:last-child:hover { background: #a32d2d; color: #fff }
+@media (prefers-reduced-motion: reduce) { .px *, .jb * { animation: none !important } }

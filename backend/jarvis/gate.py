@@ -171,12 +171,13 @@ def _write(raw, cwd, granted, trusted, high=False):
     if _inside(p, config.ROOT) and not (trusted and _inside(p, trusted)):
         return Verdict(DENY, "Es tu propio código. Para cambiarlo usa la herramienta mejorar_jarvis, que lo prueba antes.")
     system = any(_inside(p, d) for d in SYSTEM) or bool(PLACES.search(str(raw))) or str(raw).startswith("\\\\") or p.parent == Path(p.anchor)
-    if (system if high else not _inside(p, HOME)) and not (trusted and _inside(p, trusted)) or _inside(p, HOME / "AppData") and not _inside(p, HOME / "AppData/Local/Temp") or re.search(r"\\(?:Windows)?PowerShell\\.*profile", str(p), re.I):
+    v = _vault()
+    note = bool(v and _inside(p, v) and p.suffix.lower() == ".md")       # el vault puede estar en otro disco
+    if (system if high else not _inside(p, HOME) and not note) and not (trusted and _inside(p, trusted)) or _inside(p, HOME / "AppData") and not _inside(p, HOME / "AppData/Local/Temp") or re.search(r"\\(?:Windows)?PowerShell\\.*profile", str(p), re.I):
         return Verdict(ASK, f"Quiero cambiar {p.name}, que es un archivo del sistema o de un programa. ¿Lo hago?", ALWAYS)
     if SELF.search(str(p)):
         return Verdict(ASK, f"Quiero cambiar {p.name}, que contiene instrucciones o configuración. ¿Lo hago?", ALWAYS)
-    v = _vault()
-    if high or trusted and _inside(p, trusted) or v and _inside(p, v) and p.suffix.lower() == ".md":
+    if high or note or trusted and _inside(p, trusted):
         return OK
     top = next((r for r in (HOME / "Desktop", HOME / "Documents", HOME) if _inside(p, r) and p != r), p.parent)
     folder = top / p.relative_to(top).parts[0] if len(p.relative_to(top).parts) > 1 else p

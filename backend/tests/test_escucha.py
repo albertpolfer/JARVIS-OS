@@ -209,3 +209,15 @@ def test_just_the_name_and_conversation_mode(talk):
         await t.heard("escúchame")
         assert t.mode == "talk" and t.sock.of("mode")[-1]["value"] == "talk"
     talk(scene)
+
+
+def test_local_answers_need_no_model():
+    from datetime import datetime
+
+    from jarvis import router
+    at = datetime(2026, 12, 24, 13, 5)
+    assert router.match("¿Qué hora es?", at)["reply"] == "Es la 1 y 5 de la tarde."
+    assert router.match("Jarvis, ¿qué día es hoy?", at)["reply"] == "Hoy es jueves, 24 de diciembre."
+    assert router.match("¿Cómo van los trabajos?")["tool"] == "work.list"
+    assert router.match("para todos los trabajos")["args"] == {"id": "todos", "action": "stop"}
+    assert router.match("pausa los trabajos")["args"]["action"] == "pause"

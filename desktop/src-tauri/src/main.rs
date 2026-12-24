@@ -18,11 +18,12 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::NewWindowResponse,
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 const NO_WINDOW: u32 = 0x0800_0000;
+const MIN: (f64, f64) = (260.0, 340.0); // lo mínimo para que el rostro y su texto se lean
 const ORB: f64 = 84.0; // lado de la ventana recogida, en píxeles lógicos
 const AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 JarvisDesktop/2.0";
 // «Hey Jarvis» abre la conversación sin un clic previo: el audio tiene que poder sonar.
@@ -36,10 +37,17 @@ fn port() -> u16 {
 /// El servicio, solo si lo ha arrancado esta ventana.
 struct Server(Mutex<Option<Child>>);
 
-/// Dónde está la esfera (su centro), para que no se mueva al abrir y cerrar el panel.
+/// Dónde está la esfera (su centro), para que no se mueva al abrir y cerrar el panel, y cómo es la ventana del rostro.
 struct Orb {
     at: Mutex<Option<(f64, f64)>>,
     dragging: AtomicBool,
+    /// El rostro a la vista (ventana grande y transparente) en vez de la esfera.
+    big: AtomicBool,
+    /// Su sitio y su tamaño, en píxeles reales: x, y, ancho, alto.
+    area: Mutex<Option<[f64; 4]>>,
+    /// Zonas que responden al ratón, en píxeles lógicos. Lo demás deja pasar los clics al programa de debajo.
+    zones: Mutex<Vec<[f64; 4]>>,
+    dirty: AtomicBool,
 }
 
 fn healthy() -> bool {
@@ -129,10 +137,121 @@ fn place(win: &WebviewWindow, w: f64, h: f64) -> tauri::Result<String> {
     Ok(format!("{} {}", if down { "abajo" } else { "arriba" }, if right { "derecha" } else { "izquierda" }))
 }
 
+/// Muestra el rostro en su sitio de siempre; si ya no cabe o la pantalla no está, vuelve a la principal.
+fn unfold(win: &WebviewWindow) -> tauri::Result<()> {
+    let orb = win.state::<Orb>();
+    let screens = win.available_monitors()?;
+    let saved = *orb.area.lock().unwrap();
+    let on = |a: &[f64; 4]| screens.iter().find(|m| {
+        let (p, s) = (m.work_area().position, m.work_area().size);
+        let (cx, cy) = (a[0] + a[2] / 2.0, a[1] + a[3] / 2.0);
+        cx >= p.x as f64 && cy >= p.y as f64 && cx <= p.x as f64 + s.width as f64 && cy <= p.y as f64 + s.height as f64
+    }).cloned();
+    let known = saved.as_ref().and_then(on);
+    let fits = known.is_some();
+    let Some(m) = known.or(win.primary_monitor()?).or(screens.first().cloned()) else { return Ok(()) };
+    let (a, k) = (m.work_area(), m.scale_factor());
+    let (x0, y0, aw, ah) = (a.position.x as f64, a.position.y as f64, a.size.width as f64, a.size.height as f64);
+    let [x, y, w, h] = match saved {
+        Some(s) if fits => s,
+        _ => [x0 + aw - 440.0 * k, y0 + ah - 700.0 * k, 420.0 * k, 680.0 * k],
+    };
+    let (w, h) = (w.clamp(MIN.0 * k, aw), h.clamp(MIN.1 * k, ah));
+    let (x, y) = (x.clamp(x0, x0 + aw - w), y.clamp(y0, y0 + ah - h));
+    win.set_resizable(true)?;
+    win.set_min_size(Some(LogicalSize::new(MIN.0, MIN.1)))?;
+    win.set_size(PhysicalSize::new(w.round() as u32, h.round() as u32))?;
+    win.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32))?;
+    *orb.area.lock().unwrap() = Some([x, y, w, h]);
+    orb.big.store(true, Ordering::Relaxed); // desde aquí, lo que mueva Albert se recuerda
+    Ok(())
+}
+
+/// Cambia entre el rostro a la vista y la esfera.
+#[tauri::command]
+async fn modo(window: WebviewWindow, grande: bool) -> Result<(), String> {
+    let orb = window.state::<Orb>();
+    if grande {
+        return unfold(&window).map_err(|e| e.to_string());
+    }
+    orb.big.store(false, Ordering::Relaxed);
+    orb.zones.lock().unwrap().clear();
+    let go = || -> tauri::Result<()> {
+        window.set_ignore_cursor_events(false)?;
+        window.set_min_size(None::<LogicalSize<f64>>)?;
+        window.set_resizable(false)?;
+        place(&window, ORB, ORB).map(|_| ())
+    };
+    go().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn zonas(window: WebviewWindow, zonas: Vec<[f64; 4]>) {
+    *window.state::<Orb>().zones.lock().unwrap() = zonas.into_iter().take(40).filter(|z| z.iter().all(|v| v.is_finite())).collect();
+}
+
+#[tauri::command]
+async fn encima(window: WebviewWindow, on: bool) -> Result<(), String> {
+    window.set_always_on_top(on).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn estira(window: WebviewWindow, dir: String) -> Result<(), String> {
+    use tauri_runtime::ResizeDirection::*;
+    let d = match dir.as_str() { "nw" => NorthWest, "ne" => NorthEast, "sw" => SouthWest, _ => SouthEast };
+    window.as_ref().window().start_resize_dragging(d).map_err(|e| e.to_string())
+}
+
+/// Los botones del centro de control, que no lleva marco de Windows.
+#[tauri::command]
+async fn ventana(window: WebviewWindow, que: String) -> Result<(), String> {
+    match que.as_str() {
+        "minimiza" => window.minimize(),
+        "maximiza" => if window.is_maximized().unwrap_or(false) { window.unmaximize() } else { window.maximize() },
+        "arrastra" => window.start_dragging(),
+        _ => window.hide(),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// Vigila el ratón: sobre las zonas de JARVIS la ventana responde; sobre lo transparente, como si no estuviera.
+fn watch(win: WebviewWindow) {
+    let (mut through, mut n) = (false, 0u32);
+    loop {
+        std::thread::sleep(Duration::from_millis(45));
+        let orb = win.state::<Orb>();
+        n = n.wrapping_add(1);
+        if n % 60 == 0 && orb.dirty.swap(false, Ordering::Relaxed) {
+            save(win.app_handle());
+        }
+        let zones = orb.zones.lock().unwrap().clone();
+        let want = orb.big.load(Ordering::Relaxed) && !zones.is_empty() && match (win.cursor_position(), win.inner_position(), win.scale_factor()) {
+            (Ok(c), Ok(p), Ok(k)) => {
+                let (x, y) = ((c.x - p.x as f64) / k, (c.y - p.y as f64) / k);
+                !zones.iter().any(|z| x >= z[0] && y >= z[1] && x <= z[0] + z[2] && y <= z[1] + z[3])
+            }
+            _ => false,
+        };
+        if want != through && win.set_ignore_cursor_events(want).is_ok() {
+            through = want;
+        }
+    }
+}
+
+fn save(app: &AppHandle) {
+    let o = app.state::<Orb>();
+    if let Some(f) = orb_file(app) {
+        let _ = std::fs::write(f, serde_json::json!({ "esfera": *o.at.lock().unwrap(), "rostro": *o.area.lock().unwrap() }).to_string());
+    }
+}
+
 #[tauri::command]
 async fn talla(window: WebviewWindow, w: f64, h: f64) -> Result<String, String> {
     if !(w.is_finite() && h.is_finite()) {
         return Err("medida".into());
+    }
+    if window.state::<Orb>().big.load(Ordering::Relaxed) {
+        return Err("rostro".into());
     }
     place(&window, w.clamp(ORB, 520.0), h.clamp(ORB, 900.0)).map_err(|e| e.to_string())
 }
@@ -187,6 +306,8 @@ fn show(app: &AppHandle, ir: Option<String>) {
                 match window(&app, "main", WebviewUrl::External(u.parse().expect("dirección fija")))
                     .inner_size(1360.0, 860.0)
                     .min_inner_size(380.0, 560.0)
+                    .decorations(false)
+                    .shadow(true)
                     .background_color(tauri::window::Color(3, 9, 18, 255))
                     .build()
                 {
@@ -232,11 +353,15 @@ fn main() {
             }
         }).build())
         .manage(Server(Mutex::new(None)))
-        .manage(Orb { at: Mutex::new(None), dragging: AtomicBool::new(false) })
-        .invoke_handler(tauri::generate_handler![talla, arrastra, abre, foco])
+        .manage(Orb { at: Mutex::new(None), dragging: AtomicBool::new(false), big: AtomicBool::new(false), area: Mutex::new(None), zones: Mutex::new(vec![]), dirty: AtomicBool::new(false) })
+        .invoke_handler(tauri::generate_handler![talla, arrastra, abre, foco, modo, zonas, encima, estira, ventana])
         .setup(move |app| {
             let h = app.handle().clone();
-            *app.state::<Orb>().at.lock().unwrap() = orb_file(&h).and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok());
+            if let Some(v) = orb_file(&h).and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
+                let old = v.is_array(); // la versión anterior solo guardaba la esfera
+                *app.state::<Orb>().at.lock().unwrap() = serde_json::from_value(if old { v.clone() } else { v["esfera"].clone() }).ok();
+                *app.state::<Orb>().area.lock().unwrap() = serde_json::from_value(v["rostro"].clone()).ok();
+            }
             let w = window(&h, "flota", WebviewUrl::App("index.html".into()))
                 .inner_size(ORB, ORB)
                 .decorations(false)
@@ -252,6 +377,8 @@ fn main() {
                 .build()?;
             place(&w, ORB, ORB)?;
             w.show()?;
+            let eye = w.clone();
+            std::thread::spawn(move || watch(eye));
             for s in [talk, write] {
                 let _ = app.global_shortcut().register(s); // si otro programa ya usa el atajo, se sigue sin él
             }
@@ -291,6 +418,13 @@ fn main() {
                     let _ = w.hide();
                 }
             }
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) if w.label() == "flota" && w.state::<Orb>().big.load(Ordering::Relaxed) => {
+                if let (Ok(p), Ok(s), Ok(false)) = (w.outer_position(), w.inner_size(), w.is_minimized()) {
+                    let o = w.state::<Orb>();
+                    *o.area.lock().unwrap() = Some([p.x as f64, p.y as f64, s.width as f64, s.height as f64]);
+                    o.dirty.store(true, Ordering::Relaxed);
+                }
+            }
             // Solo cuenta lo que mueve Albert: al abrir el panel, la ventana también se mueve.
             WindowEvent::Moved(p) if w.label() == "flota" => {
                 let o = w.state::<Orb>();
@@ -307,9 +441,7 @@ fn main() {
         .expect("no se ha podido abrir JARVIS")
         .run(|app, e| {
             if let tauri::RunEvent::Exit = e {
-                if let (Some(f), Some(c)) = (orb_file(app), *app.state::<Orb>().at.lock().unwrap()) {
-                    let _ = std::fs::write(f, serde_json::json!([c.0, c.1]).to_string());
-                }
+                save(app);
             }
         });
 }

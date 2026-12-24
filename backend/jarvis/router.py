@@ -124,6 +124,13 @@ def match(text, now=None):
         h = (now or datetime.now()).hour
         return {"reply": ("Buenas noches" if h < 6 or h >= 21 else "Buenos días" if h < 14 else "Buenas tardes") + ", Albert. ¿Qué necesitas?"}
 
+    if re.fullmatch(r"(?:me dices |dime |sabes )?(?:que|la) hora (?:es|tienes)?(?: ahora)?|que hora", t):
+        n = now or datetime.now()
+        return {"reply": f"{'Es la' if n.hour % 12 == 1 else 'Son las'} {n.hour % 12 or 12} {'en punto' if not n.minute else f'y {n.minute}'} de la {'madrugada' if n.hour < 6 else 'mañana' if n.hour < 12 else 'tarde' if n.hour < 21 else 'noche'}."}
+    if re.fullmatch(r"(?:que dia es(?: hoy)?|a que (?:dia )?estamos(?: hoy)?|que fecha es(?: hoy)?)", t):
+        n = now or datetime.now()
+        return {"reply": f"Hoy es {['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][n.weekday()]}, {n.day} de {MONTHS[n.month - 1]}."}
+
     if m := re.match(r"(?:recuerdame|avisame|ponme un recordatorio|pon un recordatorio|recordatorio)\b[,:]?\s*(?:de |para )?", t):
         rest, when = parse_when(body[_offset(body, t) + m.end():], now)
         if not when:

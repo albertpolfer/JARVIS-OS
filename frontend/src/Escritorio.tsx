@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { AudioLines, CalendarClock, CornerDownLeft, PhoneOff, Folder, Mail, MessageSquare, Music2, RefreshCw, RotateCcw, Globe, AppWindow } from 'lucide-react'
 import { Activity } from './Activity'
+import { Jobs, jobsOf } from './Jobs'
 import { Permit } from './Home'
-import { coreMood, LABEL } from './mood'
-import { NeuralCore } from './NeuralCore'
+import { LABEL, moodOf } from './mood'
+import { Face } from './face/Face'
 import { act, api, ask, BUSY, get, toast, useStore } from './store'
 import { ago, Btn, STATUS } from './ui'
 import { hush, speak, start, stop, unlock, useVoice } from './voice'
@@ -45,7 +46,7 @@ export function Escritorio() {
     } catch { toast('No he podido leer Outlook ahora mismo.') }
   }, [task])
   const place = (id: string, x: number, y: number) => { const n = { ...pos, [id]: { x, y } }; setPos(n); save(POS, n) }
-  const busy = s.tasks.filter(t => BUSY.includes(t.status) && t.title !== TITLE), m = s.metrics, mood = coreMood(s, v)
+  const busy = s.tasks.filter(t => BUSY.includes(t.status) && t.title !== TITLE), m = s.metrics, mood = moodOf(s, v)
   const reply = v.phase === 'speaking' && v.jarvis ? v.jarvis : s.current ? [...(s.messages[s.current] ?? [])].reverse().find(x => x.role === 'assistant')?.text : undefined
   const list = s.current ? s.messages[s.current] : undefined, on = v.phase !== 'idle' && !!s.voice
   useEffect(() => {   // lee en alto solo la respuesta a lo que se acaba de pedir desde aquí
@@ -71,7 +72,8 @@ export function Escritorio() {
       <div className="esc-col">
         <Widget id="control" title="Centro de control" side={<a className="tag go" href="#centro">Abrir</a>} {...w}>
           {s.approvals.map(a => <Permit key={a.id} a={a} />)}
-          {busy.map(t => <div className="job" key={t.id}><span><b>{t.title}</b><small>{s.drafts[t.id]?.doing ?? s.logs[t.id]?.at(-1)?.text ?? STATUS[t.status]}</small></span><i className="bar" aria-hidden /></div>)}
+          <Jobs onOpen={() => { location.hash = 'centro' }} />
+          {busy.filter(t => !jobsOf(s).some(([j]) => j.task_id === t.id)).map(t => <div className="job" key={t.id}><span><b>{t.title}</b><small>{s.drafts[t.id]?.doing ?? s.logs[t.id]?.at(-1)?.text ?? STATUS[t.status]}</small></span><i className="bar" aria-hidden /></div>)}
           {!busy.length && <p className="empty">Nada en marcha ahora mismo.</p>}
           {s.tasks.filter(t => !BUSY.includes(t.status) && t.title !== TITLE).slice(0, 3).map(t => <div className="job dim" key={t.id}><span><b>{t.title}</b><small>{STATUS[t.status]} · {ago(t.finished)}</small></span></div>)}
         </Widget>
@@ -85,14 +87,14 @@ export function Escritorio() {
         </Widget>
       </div>
       <div className="esc-mid">
-        <div className="esc-core" role="img" aria-label={LABEL[mood]}><NeuralCore mood={mood} jobs={busy.length} /></div>
+        <div className="esc-core" role="img" aria-label={LABEL[mood]}><Face mood={mood} /></div>
         <p className="esc-state" aria-live="polite">{LABEL[mood]}</p>
         {reply && <blockquote className="bubble">{reply.length > 280 ? reply.slice(0, 280) + '…' : reply}</blockquote>}
       </div>
       <div className="esc-col">
         <Widget id="reloj" title="Ahora" {...w}><div className="clock"><b>{now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</b><small>{now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</small></div></Widget>
         <Widget id="sistema" title="Sistema" side={<a className="tag go" href="#sistemas">Abrir</a>} {...w}>
-          {m ? <div className="rings"><Ring label="CPU" value={m.cpu} /><Ring label="RAM" value={m.ram} /><Ring label="Disco" value={m.disk} /></div> : <p className="empty">Aún no hay datos del PC.</p>}</Widget>
+          {m ? <div className="rings"><Ring label="CPU" value={m.cpu} /><Ring label="RAM" value={m.ram} />{m.gpu ? <Ring label="GPU" value={m.gpu.pct} /> : <Ring label="Disco" value={m.disk} />}</div> : <p className="empty">Aún no hay datos del PC.</p>}</Widget>
         <Widget id="apps" title="Aplicaciones rápidas" {...w}><div className="quick">{APPS.map(([id, n, I]) => <Btn key={id} disabled={s.link !== 'online'} onClick={() => open(id)}><I size={20} aria-hidden />{n}</Btn>)}</div></Widget>
         <Widget id="reciente" title="Actividad reciente" {...w}><Activity bare max={6} />{!s.feed.length && <p className="empty">Aquí verás lo que haga JARVIS, paso a paso.</p>}</Widget>
       </div>

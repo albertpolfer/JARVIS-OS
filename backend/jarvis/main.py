@@ -693,6 +693,7 @@ class SettingsIn(In):
     parallel: int | None = Field(None, ge=1, le=6)
     learn: bool | None = None
     vault_memory: bool | None = None
+    vault: str | None = Field(None, max_length=400)
     roots: list[str] | None = Field(None, max_length=30)
     hosts: list[str] | None = Field(None, max_length=5)
     apps: dict[str, str] | None = None
@@ -721,6 +722,8 @@ async def settings_put(b: SettingsIn, _=D):
         raise HTTPException(422, "Esa acción siempre necesita permiso.")
     if v.get("local", {}).get("url") and not local.loopback(v["local"]["url"]):
         raise HTTPException(422, "El modelo local tiene que estar en este equipo (127.0.0.1).")
+    if v.get("vault") and not (Path(v["vault"]).is_absolute() and Path(v["vault"]).is_dir()):
+        raise HTTPException(422, "No encuentro esa carpeta de notas.")
     for k, x in v.items():
         db.set_setting(k, x)
     if v.keys() & {"brain", "local", "persona", "autonomy"}:

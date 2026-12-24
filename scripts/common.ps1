@@ -5,6 +5,7 @@ $Py = "$Root\.venv\Scripts\python.exe"
 $Port = if ($env:JARVIS_PORT) { [int]$env:JARVIS_PORT } else { 8787 }
 $Data = if ($env:JARVIS_DATA) { $env:JARVIS_DATA } else { "$Root\data" }
 $env:PYTHONUTF8 = '1'
+if (Test-Path "$Root\.tools\git\cmd\git.exe") { $env:Path = "$Root\.tools\git\cmd;$env:Path" }      # Git propio, si el del sistema falla
 
 function Invoke-Checked([string]$What, [scriptblock]$Do) {
     Write-Host "- $What"

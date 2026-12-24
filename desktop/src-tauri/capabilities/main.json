@@ -1,1 +1,6 @@
-{ "$schema": "../gen/schemas/desktop-schema.json", "identifier": "main", "description": "El centro de control no recibe ningun permiso nativo", "windows": ["main"], "permissions": [] }
+{
+  "$schema": "../gen/schemas/desktop-schema.json", "identifier": "main",
+  "description": "El centro de control solo puede mover, minimizar, maximizar y esconder su propia ventana",
+  "windows": ["main"], "local": false, "remote": { "urls": ["http://localhost:*"] },
+  "permissions": ["allow-ventana"]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-estira"
+description = "Enables the estira command without any pre-configured scope."
+commands.allow = ["estira"]
+
+[[permission]]
+identifier = "deny-estira"
+description = "Denies the estira command without any pre-configured scope."
+commands.deny = ["estira"]

@@ -1,12 +1,12 @@
-/** Ventana flotante del PC: una esfera siempre a mano que se despliega solo cuando hay algo que ver o que escribir.
+/** Ventana flotante del PC. Dos formas: el rostro a la vista (Presence) o, recogido, una esfera siempre a mano que se despliega solo cuando hay algo que ver o que escribir.
  *  Hablando no enseña texto: lo que oye y lo que dice se quedan en la conversación, no en la pantalla. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, LayoutDashboard, Mic, Plus, Square, X } from 'lucide-react'
-import { Eye, EyeOff } from 'lucide-react'
+import { ArrowUp, Eye, EyeOff, LayoutDashboard, Mic, Plus, ScanFace, Square, X } from 'lucide-react'
 import { Activity } from './Activity'
-import type { Core as Mood } from './NeuralCore'
+import type { Mood } from './face/live'
+import { Face } from './face/Face'
 import { Permit } from './Home'
-import { Orb } from './Orb'
+import { Presence } from './Presence'
 import { act, api, ask, BUSY, pair, set, toast, useStore } from './store'
 import { Btn, Rich, Show } from './ui'
 import { follow, hush, start, stop, useVoice } from './voice'
@@ -17,12 +17,20 @@ const native: Invoke = (c, a) => tauri ? tauri.invoke(c, a).catch(() => null) : 
 const ORB = 84, WIDE = 400
 
 export function Float() {
+  const [big, setBig] = useState(() => localStorage.getItem('jarvis.esfera') !== '1')
+  const go = (b: boolean) => { localStorage.setItem('jarvis.esfera', b ? '0' : '1'); setBig(b) }
+  useEffect(() => { const m = /^#vincular=([\w-]+)$/.exec(location.hash); if (m) { history.replaceState(null, '', location.pathname + location.search); void pair(m[1]).catch(() => {}) } }, [])
+  useEffect(() => { void native('modo', { grande: big }) }, [big])
+  return big ? <Presence native={native} onCompact={() => go(false)} /> : <Orb onOpen={() => go(true)} />
+}
+
+function Orb({ onOpen }: { onOpen: () => void }) {
   const s = useStore(x => x), v = useVoice(), [open, setOpen] = useState(false), [text, setText] = useState(''), [corner, setCorner] = useState('abajo derecha'), [asked, setAsked] = useState<string | null>(null)
   const [card, setCard] = useState<HTMLElement | null>(null), [seen, setSeen] = useState(() => !!localStorage.getItem('jarvis.flota')), [focus, setFocus] = useState(() => localStorage.getItem('jarvis.foco') === '1'), box = useRef<HTMLTextAreaElement>(null), body = useRef<HTMLDivElement>(null)
   const busy = s.tasks.filter(t => BUSY.includes(t.status)), mine = busy.find(t => t.id === asked), voiced = busy.find(t => t.origin === 'Voz'), jobs = busy.filter(t => t !== mine && t !== voiced)
   const talking = v.phase !== 'idle', answer = asked ? s.messages[s.current ?? '']?.find(m => m.task_id === asked && m.role === 'assistant') : undefined, draft = asked ? s.drafts[asked] : undefined
   const working = !!(v.doing || (mine && s.drafts[mine.id]?.doing) || (voiced && s.drafts[voiced.id]?.doing))
-  const mood: Mood = s.link !== 'online' ? 'offline' : v.phase === 'speaking' ? 'speaking' : s.approvals.length ? 'attention' : v.phase === 'listening' ? 'listening' : v.phase === 'thinking' || v.phase === 'connecting' || mine ? (working ? 'executing' : 'thinking') : 'idle'
+  const mood: Mood = s.link !== 'online' ? 'offline' : v.phase === 'speaking' ? 'speaking' : s.approvals.length ? 'attention' : v.phase === 'listening' ? 'listening' : v.phase === 'thinking' || v.phase === 'connecting' || mine ? (working ? 'working' : 'thinking') : jobs.length ? 'working' : s.voice?.wake ? s.voice.state === 'off' ? 'muted' : 'standby' : 'idle'
   const status = s.link === 'unpaired' ? 'Vinculando esta ventana' : s.link === 'loading' ? 'Conectando' : s.link === 'offline' ? 'El servicio de JARVIS no responde. Reintento solo.' : s.claude && !s.claude.ready ? s.claude.text : ''
   const bubble = !open && !focus && (s.toast || (talking && v.doing) || (s.link === 'online' && !seen && !talking && 'Pulsa para hablar. Botón derecho para escribir. O Ctrl+Alt+J desde cualquier programa.')) || ''
   const shown = open || s.approvals.length > 0 || !!(talking && v.visual) || !!bubble
@@ -42,7 +50,6 @@ export function Float() {
     const pre = (e: Event) => e.preventDefault()
     addEventListener('keydown', k); addEventListener('contextmenu', pre); return () => { removeEventListener('keydown', k); removeEventListener('contextmenu', pre) }
   }, [talk, write, open, v.phase])
-  useEffect(() => { const m = /^#vincular=([\w-]+)$/.exec(location.hash); if (m) { history.replaceState(null, '', location.pathname + location.search); void pair(m[1]).catch(() => {}) } }, [])
   useEffect(() => { if (voiced?.conversation_id) follow(voiced.conversation_id) }, [voiced?.conversation_id])
   useEffect(() => { body.current?.scrollTo({ top: body.current.scrollHeight }) }, [draft?.text, answer?.text])
 
@@ -67,6 +74,7 @@ export function Float() {
     {shown && <section ref={setCard} className={open || s.approvals.length || v.visual ? 'fl-card' : 'fl-bubble'} aria-label="JARVIS">
       {open && <header><span>{s.conversations.find(c => c.id === s.current)?.title ?? 'Conversación nueva'}</span>
         <Btn kind="bare" aria-label={focus ? 'Salir del modo concentración' : 'Modo concentración'} aria-pressed={focus} title={focus ? 'Modo concentración: solo avisos importantes' : 'Modo concentración'} onClick={() => { localStorage.setItem('jarvis.foco', focus ? '0' : '1'); setFocus(!focus) }}>{focus ? <EyeOff size={17} /> : <Eye size={17} />}</Btn>
+        <Btn kind="bare" aria-label="Mostrar el rostro" title="Mostrar el rostro" onClick={onOpen}><ScanFace size={17} /></Btn>
         <Btn kind="bare" aria-label="Conversación nueva" title="Conversación nueva" onClick={() => { set({ current: null }); setAsked(null); box.current?.focus() }}><Plus size={18} /></Btn>
         <Btn kind="bare" aria-label="Centro de control" title="Centro de control" onClick={() => void native('abre', { ir: null })}><LayoutDashboard size={17} /></Btn>
         <Btn kind="bare" aria-label="Cerrar" title="Cerrar (Esc)" onClick={() => write(false)}><X size={18} /></Btn></header>}
@@ -89,6 +97,6 @@ export function Float() {
     <button className="fl-orb" aria-label={`${label}. Botón derecho para escribir.`} aria-pressed={talking} title={talking ? 'Pulsa para terminar' : 'Pulsa para hablar, botón derecho para escribir'}
       onPointerDown={e => { if (e.button === 0) from.current = [e.screenX, e.screenY]; if (e.button === 2) write(!open) }}
       onPointerMove={e => { const f = from.current; if (f && Math.hypot(e.screenX - f[0], e.screenY - f[1]) > 5) { from.current = null; if (!shown) void native('arrastra') } }}
-      onPointerUp={() => { if (from.current) { from.current = null; talk() } }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); talk() } }}><Orb mood={mood} jobs={jobs.length} /></button>
+      onPointerUp={() => { if (from.current) { from.current = null; talk() } }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); talk() } }}><Face mood={mood} small /></button>
   </div>
 }

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, CornerDownLeft, PhoneOff, Plus, Square, Trash2, Volume2 } from 'lucide-react'
-import type { Mood } from './Core'
-import { coreMood } from './mood'
-import { NeuralCore } from './NeuralCore'
+import { moodOf } from './mood'
+import { Face } from './face/Face'
 import { act, api, ask, BUSY, decide, get, openConversation, set, toast, unqueue, useStore, type Approval } from './store'
 import { ago, Btn, Danger, Rich, Show, STATUS, WHERE } from './ui'
 import { follow, hush, quiet, speak, start, stop, unlock, useVoice } from './voice'
@@ -11,22 +10,23 @@ export function Permit({ a }: { a: Approval }) {
   const [busy, setBusy] = useState(false), online = useStore(s => s.link === 'online')
   const go = async (ok: boolean) => { setBusy(true); await decide(a.id, ok); setBusy(false) }
   const body = typeof a.args.content === 'string' ? a.args.content : typeof a.args.instruction === 'string' ? a.args.instruction : null
+  const go2 = async () => { setBusy(true); await decide(a.id, true, true); setBusy(false) }
   return <div className="permit" role="group" aria-label="Permiso pendiente"><p>{a.reason}</p>{body && <pre>{body}</pre>}
-    <div><Btn kind="main" disabled={busy || !online} onClick={() => go(true)}>Permitir una vez</Btn><Btn disabled={busy || !online} onClick={() => go(false)}>No permitir</Btn></div></div>
+    <div><Btn kind="main" disabled={busy || !online} onClick={() => go(true)}>Adelante</Btn><Btn disabled={busy || !online} onClick={() => go(false)}>No</Btn>{a.key && a.level !== 'always' && <Btn kind="bare" disabled={busy || !online} title="Se puede retirar en Ajustes" onClick={go2}>No preguntes más por esto</Btn>}</div></div>
 }
 
 export function Home() {
   const s = useStore(x => x), v = useVoice(), [typing, setTyping] = useState(false)
   const busy = s.tasks.filter(t => BUSY.includes(t.status)), on = v.phase !== 'idle' && !(v.phase === 'speaking' && !v.you && !v.jarvis)
-  const mood: Mood = s.link !== 'online' ? 'offline' : v.phase === 'speaking' ? 'speaking' : s.approvals.length ? 'approval' : v.phase === 'listening' ? 'listening' : busy.length || v.phase === 'thinking' || v.phase === 'connecting' ? 'thinking' : 'idle'
-  const line = { offline: s.link === 'loading' ? 'Conectando con tu PC' : 'Tu PC no está disponible', listening: 'Te escucho', speaking: 'Hablando', approval: 'Necesito tu permiso', thinking: v.phase === 'connecting' ? v.doing || 'Un segundo' : v.phase === 'thinking' ? v.doing || 'Pensando' : busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello', idle: 'A tu disposición, Albert' }[mood]
+  const mood = moodOf(s, v)
+  const line = { offline: s.link === 'loading' ? 'Conectando con tu PC' : 'Tu PC no está disponible', listening: 'Te escucho', speaking: 'Hablando', attention: 'Necesito tu permiso', working: v.doing || (busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello'), standby: 'A la espera. Di «Jarvis»', muted: 'Micrófono apagado', thinking: v.phase === 'connecting' ? v.doing || 'Un segundo' : v.phase === 'thinking' ? v.doing || 'Pensando' : busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello', idle: 'A tu disposición, Albert' }[mood]
   const next = s.todos.filter(t => !t.done && t.due).sort((a, b) => a.due!.localeCompare(b.due!))[0]
   const m = s.metrics
   const mine = busy.find(t => t.origin === 'Voz')?.conversation_id
   useEffect(() => { if (mine) follow(mine) }, [mine])
   return <div className={`home ${typing && !on ? 'typing' : ''} ${on ? 'talking' : ''}`}>
     <div className="home-h"><h1 aria-live="polite">{line}</h1></div>
-    <div className="core" role="img" aria-label={m ? `${line}. CPU ${Math.round(m.cpu)} %, RAM ${Math.round(m.ram)} %, disco ${Math.round(m.disk)} %.` : line}><NeuralCore mood={coreMood(s, v)} jobs={busy.length} /></div>
+    <div className="core" role="img" aria-label={m ? `${line}. CPU ${Math.round(m.cpu)} %, RAM ${Math.round(m.ram)} %, disco ${Math.round(m.disk)} %.` : line}><Face mood={moodOf(s, v)} /></div>
     <div className="home-f">
       {s.approvals.map(a => <Permit key={a.id} a={a} />)}
       {on && <div className="said">{v.visual ? <Show v={v.visual} /> : v.phase === 'listening' && <p className="you">Habla cuando quieras. Puedes interrumpirme.</p>}</div>}
