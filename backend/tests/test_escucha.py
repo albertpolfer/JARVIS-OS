@@ -12,12 +12,13 @@ from jarvis import live, mind, voice
     ("Jarvis.", ""), ("Yar Vis.", ""), ("Hey Darvis", ""), ("Y Arvis, silencio.", "silencio"), ("Yarvis, deja de escuchar.", "deja de escuchar"),
     ("Y Jarvis, silencio.", "silencio"), ("Oye, Arvis qué hora es.", "qué hora es"), ("¿Oye Yarvis? ¿Qué hora es?", "Qué hora es?"), ("Para Jarris.", "Para"), ("Jarvis Revisa mi ordenador", "Revisa mi ordenador"),
     ("¿Qué hora es, Jarvis?", "Qué hora es"),
+    ("Oye Jarbits, abre el navegador", "abre el navegador"), ("Hoy es Jarvis, abre", "abre"), ("Ya vis.", ""), ("Karvis, escucha.", "escucha"), ("Carvis deja de escuchar.", "deja de escuchar"), ("Hoy Jarvis abre el navegador.", "abre el navegador"),
 ])
 def test_answers_to_its_name(text, rest):
     assert voice.called(text) == (True, rest)
 
 
-@pytest.mark.parametrize("text", ["Le dije a Jarvis que viniera mañana", "Vamos a servir la cena", "El jarabe está en la cocina", "Para servirle a usted", "Hola, Javier, ¿qué tal?", "Estuve en Jávea", "No, arriba no", "Harvey viene luego"])
+@pytest.mark.parametrize("text", ["Le dije a Jarvis que viniera mañana", "Vamos a servir la cena", "El jarabe está en la cocina", "Para servirle a usted", "Hola, Javier, ¿qué tal?", "Estuve en Jávea", "No, arriba no", "Harvey viene luego", "Ya vi la película", "Ya visteis el partido", "Hoy arriba no hay nadie", "Los carros están fuera", "Ya vais tarde"])
 def test_does_not_answer_to_other_things(text):
     assert not voice.called(text)[0]
 
@@ -221,3 +222,9 @@ def test_local_answers_need_no_model():
     assert router.match("¿Cómo van los trabajos?")["tool"] == "work.list"
     assert router.match("para todos los trabajos")["args"] == {"id": "todos", "action": "stop"}
     assert router.match("pausa los trabajos")["args"]["action"] == "pause"
+
+
+def test_an_abbreviation_does_not_end_the_sentence():
+    assert live.split("Roma nació en el 753 a. C. según la tradición. Luego creció", False)[0] == "Roma nació en el 753 a. C. según la tradición."
+    assert live.split("Llama el Sr. Pérez. Dice que sí", False)[0] == "Llama el Sr. Pérez."
+    assert live.split("Vale. Voy", False)[0] == "Vale." and live.split("Vamos a. C", False)[0] is None

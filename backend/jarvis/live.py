@@ -42,9 +42,13 @@ def echo(heard, said):
     return bool(h) and sum(w in s for w in h) / len(h) > 0.6
 
 
+# «753 a. C.», «el Sr. Pérez», «1. Primero»: ese punto no acaba la frase.
+ABBR = re.compile(r"(?:(?:^|[\s.(])(?:[^\W\d_]|sra?|dra?|uds?|n[uú]m|p[aá]g|art|aprox|ej|avda|ee|uu|min|m[aá]x|tel)|^\s*\d+)\.$", re.I)
+
+
 def split(buf, first):
     """Saca de `buf` la siguiente parte que ya se puede decir. La primera sale antes, en la primera pausa."""
-    m = re.search(r"[.!?…:]+[»\")]*(?=\s)|\n+", buf)
+    m = next((m for m in re.finditer(r"[.!?…:]+[»\")]*(?=\s)|\n+", buf) if not ABBR.search(buf[:m.end()])), None)
     if first and (c := re.search(r"[,;](?=\s)", buf)) and c.end() > 24 and (not m or c.end() < m.end()):
         m = c
     return (buf[:m.end()], buf[m.end():]) if m else (None, buf)
