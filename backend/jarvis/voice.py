@@ -109,6 +109,10 @@ def _super():
     return _load("supertonic", make)
 
 
+def flows():
+    return db.get_setting("voice")["voice"] in NATURAL and natural()
+
+
 def pocket_env(offline=True):
     """Los modelos viven con los de JARVIS y, una vez bajados, no se vuelve a preguntar a internet por ellos."""
     os.environ["HF_HOME"], os.environ["HF_HUB_DISABLE_TELEMETRY"], os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = str(POCKET), "1", "1"

@@ -165,3 +165,12 @@ def test_mira_por_delante_y_no_se_atasca():
         raise AssertionError("tenía que avisar")
     except RuntimeError:
         pass
+
+
+def test_la_voz_natural_no_se_corta_por_las_comas():
+    """Cada trozo lleva su entonación: «señor» suelto, o media frase, suena a robot."""
+    assert live.split("Funcionando a pleno rendimiento, señor, y sin novedades. ¿Y usted?", True, True)[0] == "Funcionando a pleno rendimiento, señor, y sin novedades."
+    assert live.split("Que usted esté aquí hablando conmigo es, como mínimo, sospechoso", True, True)[0] is None
+    long = "Porque cualquiera que a las cuatro de la tarde del veinticuatro de diciembre le pregunta a su asistente qué tal está, señor, o tiene la agenda completamente vacía o está huyendo de algo"
+    said, rest = live.split(long, True, True)
+    assert said.endswith("señor,") and rest.startswith(" o tiene la agenda")
