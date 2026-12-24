@@ -110,7 +110,7 @@ async def _guardian():
     if not g["enabled"]:
         return
     m = await asyncio.to_thread(metrics)
-    alerts = [(f"disk{d['device']}", f"Queda poco espacio en {d['device'][:2]}", f"{d['free']} GB libres de {d['total']}.") for d in m["disks"] if 100 - d["pct"] < g["disk_free_pct"]]
+    alerts = [(f"disk{d['device']}", f"Queda poco espacio en {d['device'][:2]}", f"{d['free']} GB libres de {d['total']}.") for d in m["disks"] if d["total"] and 100 - d["pct"] < g["disk_free_pct"]]
     if m["ram"] > g["ram_pct"]:
         alerts.append(("ram", "La memoria RAM está casi llena", f"Al {m['ram']:.0f} %. Pregúntame qué la consume."))
     for key, title, body in alerts:

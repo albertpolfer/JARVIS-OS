@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Download, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { act, api, ask, BUSY, useStore, type Agent, type Approval, type Memory as Mem, type Project, type Schedule, type Task, type TaskLog, type Todo, type Visual } from './store'
-import { ago, Btn, Danger, due, Empty, Field, Meter, Panel, Rich, Sheet, Show, STATUS, Switch, WHERE } from './ui'
+import { ago, Btn, Danger, due, Empty, Field, Meter, Panel, Rich, Sheet, STATUS, Switch, WHERE } from './ui'
+import { Show } from './Grafica'
 import { Permit } from './Home'
 import { Jobs, jobsOf } from './Jobs'
 

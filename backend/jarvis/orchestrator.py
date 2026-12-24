@@ -215,9 +215,9 @@ async def _reason(t, scope, prompt, maker):
                 if time.time() - at > 0.08:
                     at = time.time()
                     draft()
-            elif kind == "gesture":
+            elif kind == "gesture" and v != "nada":
                 events.emit("gesture", {"name": v, "conversation_id": t.conversation_id}, persist=False)
-            elif name := mind.label(v):
+            elif kind == "tool" and (name := mind.label(v)):
                 log(t.id, name)
                 parts.append("")
                 draft(name)
@@ -323,6 +323,26 @@ def cancel(task_id):
         return False
     job.cancel()
     return True
+
+
+def working():
+    """Trabajos en segundo plano que siguen vivos: título y por dónde van."""
+    with db.session() as s:
+        rows = s.query(db.Task, db.Job).join(db.Job, db.Job.task_id == db.Task.id).filter(db.Task.status.in_(("running", "planning", "queued", "awaiting_approval", "paused"))).order_by(db.Task.created.desc()).limit(8).all()
+        return [{"id": t.id, "title": t.title, "step": j.step or "", "status": t.status} for t, j in rows]
+
+
+def unheard(task_id):
+    """Borra lo que se oyó y no iba con JARVIS: una tele u otra persona no se quedan guardadas."""
+    with db.session() as s:
+        t = s.get(db.Task, task_id)
+        if not t:
+            return
+        cid = t.conversation_id
+        s.query(db.Message).filter(db.Message.task_id == task_id).delete()
+        s.query(db.TaskLog).filter(db.TaskLog.task_id == task_id).delete()
+        s.delete(t)
+    events.emit("task.deleted", {"id": task_id, "conversation_id": cid}, persist=False)
 
 
 async def forget(conversation_id):

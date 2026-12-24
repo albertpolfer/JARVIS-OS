@@ -9,18 +9,13 @@ import time
 
 from pydantic import BaseModel
 
-from . import db, gate, orchestrator, undo
+from . import db, gate, orchestrator, undo, visual
 from .tools import ALWAYS, REGISTRY, SUPERVISED, NeedsApproval, ToolError, audit, execute, here
 
 # Lo que Claude ya hace mejor con sus herramientas (archivos, Git, PowerShell, web) no se repite aquí.
 NATIVE = ["mic.off", "system.status", "system.processes", "azure.query", "todo.create", "todo.list", "todo.done", "reminder.create", "schedule.create", "project.list",
           "recall.search", "recall.chats", "recall.read", "memory.learn", "skill.find", "pc.open", "pc.windows", "pc.window", "pc.volume", "pc.media", "pc.brightness",
           "screen.see", "screen.act", "browser.go", "browser.read", "browser.click", "browser.type", "browser.close", "work.start", "work.plan", "work.list", "work.control", "work.undo", "work.progress", "files.batch", "memory.versions", "memory.restore", "self.improve", "self.rollback"]
-SHOW = {"name": "mostrar", "description": "Enseñar a Albert en pantalla una tabla (table), barras (bars) o pasos (steps) mientras lo resumes de palabra.",
-        "inputSchema": {"type": "object", "required": ["type"], "properties": {
-            "type": {"type": "string", "enum": ["table", "bars", "steps"]}, "title": {"type": "string"}, "unit": {"type": "string"}, "columns": {"type": "array", "items": {"type": "string"}},
-            "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
-            "items": {"type": "array", "items": {"type": "object", "required": ["label"], "properties": {"label": {"type": "string"}, "value": {"type": "number"}, "detail": {"type": "string"}}}}}}}
 PERMIT = {"name": "permiso", "description": "Uso interno de Claude Code.", "inputSchema": {"type": "object", "properties": {"tool_name": {"type": "string"}, "input": {"type": "object"}, "tool_use_id": {"type": "string"}}}}
 # Si en este turno se ha leído algo de fuera (correos, webs), estas acciones se confirman: el texto leído no puede ordenarlas.
 WARY = {"work.start", "work.plan", "files.batch", "self.improve", "memory.learn", "schedule.create", "pc.open", "browser.go"}
@@ -152,7 +147,7 @@ class Door:
             s = REGISTRY[n].args.model_json_schema()
             out.append({"name": n.replace(".", "_"), "description": REGISTRY[n].description,
                         "inputSchema": {"type": "object", "properties": s.get("properties", {}), "required": s.get("required", []), **({"$defs": s["$defs"]} if "$defs" in s else {})}})
-        return [*out, SHOW, PERMIT]
+        return [*out, visual.TOOL, PERMIT]
 
     async def call(self, name, args):
         """Devuelve (contenido MCP, es_error)."""
@@ -161,7 +156,10 @@ class Door:
         if name == "permiso":
             return _txt(json.dumps(await self.permission(str(args.get("tool_name")), args.get("input") or {}), ensure_ascii=False)), False
         if name == "mostrar":
-            await self.hear.visual(args)
+            try:
+                await self.hear.visual(visual.check(args))
+            except ValueError as e:
+                return _txt(f"No se puede dibujar así: {e}"), True
             return _txt("Ya está en pantalla."), False
         real = next((n for n in NATIVE if n.replace(".", "_") == name and n not in self.hide), None)
         if not real:

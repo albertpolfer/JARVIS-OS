@@ -20,7 +20,7 @@ const POSE: Record<Mood, Pose> = {
   muted: { blinkL: .3, blinkR: .3, pitch: .03, smileL: .1, smileR: .08 },
   offline: { blinkL: 1, blinkR: 1, pitch: .16, frown: .1 },
 }
-const LOOK: Record<Mood, Look> = {
+export const LOOK: Record<Mood, Look> = {
   idle: { hue: [.43, .74, 1], energy: .9, crown: .22, inward: 0, flow: 0.9 },
   standby: { hue: [.38, .62, .95], energy: .78, crown: .14, inward: 0, flow: 0.5 },
   listening: { hue: [.36, .95, .92], energy: 1, crown: .2, inward: 1, flow: 1.6 },

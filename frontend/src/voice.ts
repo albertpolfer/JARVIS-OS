@@ -45,16 +45,44 @@ function duck(on: boolean) {
   out!.gain.cancelScheduledValues(ctx!.currentTime); out!.gain.setTargetAtTime(on ? 0.35 : 1, ctx!.currentTime, on ? 0.05 : 0.09)
   if (on) ducking = window.setTimeout(() => { if (out && ctx) duck(false) }, 2000)
 }
-function silence() { clearTimeout(ducking);  out?.gain.setTargetAtTime(1, ctx!.currentTime + 0.05, 0.02); for (const s of playing) { s.onended = null; try { s.stop() } catch { /* ya había terminado */ } } playing = new Set(); at = 0 }
+function silence() { clearTimeout(ducking); for (const p of pours) p.dead = true; pours.clear(); open = 0; out?.gain.setTargetAtTime(1, ctx!.currentTime + 0.05, 0.02); for (const s of playing) { s.onended = null; try { s.stop() } catch { /* ya había terminado */ } } playing = new Set(); at = 0 }
 /** Los labios siguen a lo que suena: cada frase deja aquí sus sonidos y la hora a la que empieza. */
-const mouth = (text: string, buf: AudioBuffer, t: number) => { speech.line = visemes(text, buf.duration); speech.t0 = t; speech.clock = () => ctx!.currentTime }
+const mouth = (text: string, buf: { duration: number }, t: number) => { speech.line = visemes(text, buf.duration); speech.t0 = t; speech.clock = () => ctx!.currentTime }
+/** Una frase que va llegando mientras se genera: cada trozo suena pegado al anterior. Arranca con algo de reserva para que no se corte. */
+let open = 0
+interface Pour { text: string; started(): void; drained(): void; first: number; total: number; wait: Float32Array[]; held: number; closed: boolean; dead: boolean }
+const pour = (text: string, started: () => void, drained: () => void): Pour => { open++; return { text, started, drained, first: 0, total: 0, wait: [], held: 0, closed: false, dead: false } }
+function drop(p: Pour, chunk: ArrayBuffer) {
+  const x = new Int16Array(chunk), f = new Float32Array(x.length); for (let i = 0; i < x.length; i++) f[i] = x[i] / 32768
+  p.wait.push(f); p.held += f.length
+  if (p.held >= ctx!.sampleRate * (p.first ? 0.06 : 0.2)) flush(p)
+}
+function flush(p: Pour) {
+  if (!p.held || p.dead) return
+  const buf = ctx!.createBuffer(1, p.held, ctx!.sampleRate), d = buf.getChannelData(0); let o = 0; for (const f of p.wait) { d.set(f, o); o += f.length }
+  p.wait = []; p.held = 0; p.total += buf.duration
+  const s = ctx!.createBufferSource(), t = Math.max(ctx!.currentTime + 0.02, at); s.buffer = buf; s.connect(out!); at = t + buf.duration; playing.add(s)
+  // Hasta que llega entera, la duración se calcula por lo que se tarda en decir esas letras.
+  if (!p.first) { p.first = t; setTimeout(() => { if (!p.dead) { mouth(p.text, { duration: p.closed ? p.total : Math.max(p.total, p.text.length / 15) }, t); p.started() } }, (t - ctx!.currentTime) * 1000) }
+  s.onended = () => { playing.delete(s); if (!playing.size && !open) p.drained() }
+  s.start(t)
+}
+function shut(p: Pour) {
+  if (p.closed) return
+  flush(p); p.closed = true; if (p.dead) return
+  open--
+  if (p.first && ctx!.currentTime >= p.first && speech.t0 === p.first) mouth(p.text, { duration: p.total }, p.first)
+  if (!playing.size && !open) p.drained()
+}
+let pours = new Set<Pour>()
+
 /** Encola un audio justo detrás del anterior, sin huecos. */
 function play(buf: AudioBuffer, text: string, started: () => void, drained: () => void) {
   const s = ctx!.createBufferSource(); s.buffer = buf; s.connect(out!)
   const t = Math.max(ctx!.currentTime + 0.02, at); at = t + buf.duration
   playing.add(s)
   setTimeout(() => { if (playing.has(s)) { mouth(text, buf, t); started() } }, (t - ctx!.currentTime) * 1000)
-  s.onended = () => { playing.delete(s); if (!playing.size) drained() }
+  s.onended = () => { playing.delete(s); if (!playing.size && !open) drained() }
   s.start(t)
 }
 
@@ -79,21 +107,31 @@ export async function start(call: Call = { mode: 'talk', text: '' }) {
     // Lo que se diga mientras se conecta no se pierde: se guardan hasta 8 segundos.
     let early: ArrayBuffer[] = []
     mic.port.onmessage = e => { if (w.readyState === 1 && !early.length) w.send(e.data as ArrayBuffer); else if (early.length < 100) early.push(e.data as ArrayBuffer) }
-    let head: { text: string; gen: number; n: number; gesture?: string | null } | null = null
-    w.onopen = () => { w.send(JSON.stringify({ conversation_id: get().current, mode: call.mode, text: call.text })); early.forEach(x => w.send(x)); early = []; mic.port.onmessage = e => { if (w.readyState === 1) w.send(e.data as ArrayBuffer) } }
+    let head: { text: string; gen: number; n: number; gesture?: string | null; rate?: number } | null = null, run: Pour | null = null
+    w.onopen = () => { w.send(JSON.stringify({ conversation_id: get().current, mode: call.mode, text: call.text, rate: ctx!.sampleRate })); early.forEach(x => w.send(x)); early = []; mic.port.onmessage = e => { if (w.readyState === 1) w.send(e.data as ArrayBuffer) } }
     w.onmessage = e => {
       if (typeof e.data !== 'string') {
         const h = head!
+        const go = () => { tell({ type: 'started', gen: h.gen }); const b = h.gesture && beatOf(h.gesture); if (b) beat(b); put({ jarvis: `${live.jarvis} ${h.text}`.trim(), doing: '' }) }, end = () => tell({ type: 'drained', n: h.n })
+        if (h.rate) {
+          chain = chain.then(() => {
+            if (h.gen !== gen || w !== ws) return
+            if (!run) { run = pour(h.text, go, end); pours.add(run) }
+            drop(run, e.data as ArrayBuffer)
+          }).catch(() => {})
+          return
+        }
         // En cadena, para que las frases suenen en orden aunque una se descodifique antes.
         chain = chain.then(async () => {
           const buf = await ctx!.decodeAudioData(e.data as ArrayBuffer)
           if (h.gen !== gen || w !== ws) return
-          play(buf, h.text, () => { tell({ type: 'started', gen: h.gen }); const b = h.gesture && beatOf(h.gesture); if (b) beat(b); put({ jarvis: `${live.jarvis} ${h.text}`.trim(), doing: '' }) }, () => tell({ type: 'drained', n: h.n }))
+          play(buf, h.text, go, end)
         }).catch(() => {})
         return
       }
       const m = JSON.parse(e.data)
       if (m.type === 'say') head = m
+      else if (m.type === 'said') chain = chain.then(() => { if (run) { const p = run; run = null; shut(p); pours.delete(p) } else if (m.gen === gen && !playing.size && !open) tell({ type: 'drained', n: m.n }) }).catch(() => {})
       else if (m.type === 'state') put({ phase: m.value })
       else if (m.type === 'partial') put({ you: m.text, partial: true })
       else if (m.type === 'user') put({ you: m.text, partial: false, jarvis: '', doing: '', visual: null })
@@ -126,17 +164,32 @@ export const quiet = () => { silence(); tell({ type: 'hush' }) }
 
 // --- Leer un mensaje suelto -------------------------------------------------------------
 
-let reading = 0
+let reading = 0, fetching: AbortController | null = null
 export async function speak(text: string) {
   if (live.phase !== 'idle' && live.phase !== 'speaking') return
   unlock(); hush()
-  const mine = ++reading, wav = await api<Blob>('/voice/speak', 'POST', { text: text.slice(0, 6000) }), buf = await ctx!.decodeAudioData(await wav.arrayBuffer())
-  if (mine !== reading || ws) return
-  meter(); put({ phase: 'speaking' })
-  play(buf, text, () => {}, hush)
+  const mine = ++reading, stopped = () => mine !== reading || !!ws, ac = fetching = new AbortController()
+  const r = await fetch('/api/voice/speak', { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 6000), rate: ctx!.sampleRate }) }).catch(e => { if (stopped()) return null; throw e })
+  if (!r || stopped()) return
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? 'No he podido leerlo.')
+  const show = () => { meter(); put({ phase: 'speaking' }) }
+  if (r.headers.get('content-type')?.startsWith('audio/')) {
+    const buf = await ctx!.decodeAudioData(await r.arrayBuffer()); if (stopped()) return
+    show(); return play(buf, text, () => {}, hush)
+  }
+  const p = pour(text, () => {}, hush), rd = r.body!.getReader(); pours.add(p); show()
+  let odd = new Uint8Array(0)       // un trozo de red puede partir una muestra por la mitad
+  try {
+    for (;;) {
+      const { value, done } = await rd.read(); if (done || stopped()) break
+      const all = new Uint8Array(odd.length + value.length); all.set(odd); all.set(value, odd.length)
+      const even = all.length & ~1; odd = all.slice(even); drop(p, all.slice(0, even).buffer)
+    }
+    if (!stopped()) shut(p)
+  } catch (e) { if (!stopped()) { shut(p); throw e } } finally { pours.delete(p) }
 }
 export function hush() {
-  reading++
+  reading++; fetching?.abort(); fetching = null
   if (!ws && live.phase === 'speaking') { silence(); cancelAnimationFrame(raf); level.value = 0; level.spectrum.fill(0); level.source = 'none'; put({ phase: 'idle' }) }
 }
 

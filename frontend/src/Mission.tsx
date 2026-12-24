@@ -15,7 +15,7 @@ import { useVoice } from './voice'
 const KEY = 'jarvis.mision'
 type Id = 'command' | 'activity' | 'automation' | 'comms' | 'browser' | 'system' | 'memory'
 const ALL: Id[] = ['command', 'activity', 'automation', 'comms', 'browser', 'system', 'memory']
-const TITLE: Record<Id, string> = { command: 'Command Center', activity: 'Actividad en directo', automation: 'Automation Center', comms: 'Communications', browser: 'Browser Control', system: 'System Control', memory: 'Memory' }
+const TITLE: Record<Id, string> = { command: 'JARVIS', activity: 'Actividad en directo', automation: 'Trabajos', comms: 'Avisos y correo', browser: 'Navegador', system: 'Equipo', memory: 'Memoria' }
 const COMMS = /gmail|outlook|teams|agenda|correo|calendar|drive|sharepoint/i
 const prefs = (): { order: Id[]; pinned: Id[]; folded: Id[] } => { try { const p = JSON.parse(localStorage.getItem(KEY) || ''); return { order: [...p.order.filter((x: Id) => ALL.includes(x)), ...ALL.filter(x => !p.order.includes(x))], pinned: p.pinned ?? [], folded: p.folded ?? [] } } catch { return { order: ALL, pinned: [], folded: [] } } }
 
@@ -72,7 +72,7 @@ export function Mission() {
       case 'browser': return { node: <>{web.map(f => <div className="job dim" key={f.id}><span><b>{f.text}</b><small>{new Date(f.at).toLocaleTimeString('es-ES')}{f.ms != null ? ` · ${f.ms} ms` : ''}</small></span></div>)}
         {!web.length && <p className="empty">JARVIS no ha usado el navegador en esta sesión.</p>}</> }
       case 'system': return { side: <a className="tag go" href="#sistemas">Abrir</a>, node: m ? <>
-        <Meter label="CPU" value={m.cpu} /><Meter label="RAM" value={m.ram} text={`${Math.round(m.ram_used / 1e9 * 10) / 10} de ${Math.round(m.ram_total / 1e9)} GB`} />{m.gpu && <Meter label="GPU" value={m.gpu.pct} text={`${Math.round(m.gpu.pct)} %${m.gpu.temp ? `, ${m.gpu.temp} °C` : ''}`} />}<Meter label="Disco" value={m.disk} />
+        <Meter label="CPU" value={m.cpu} /><Meter label="RAM" value={m.ram} text={`${m.ram_used.toLocaleString('es-ES')} de ${m.ram_total.toLocaleString('es-ES')} GB`} />{m.gpu && <Meter label="GPU" value={m.gpu.pct} text={`${Math.round(m.gpu.pct)} %${m.gpu.temp ? `, ${m.gpu.temp} °C` : ''}`} />}<Meter label="Disco" value={m.disk} />
         {m.battery != null && <Meter label={m.plugged ? 'Batería (cargando)' : 'Batería'} value={m.battery} />}</> : <p className="empty">Aún no hay datos del PC.</p> }
       case 'memory': return { side: <a className="tag go" href="#memoria">Abrir</a>, node: <>
         <small>Conversación activa</small><p>{s.conversations.find(c => c.id === s.current)?.title ?? 'Conversación nueva'}</p>
@@ -82,7 +82,7 @@ export function Mission() {
     }
   }
   return <div className="mission">
-    <header className="mission-h"><h1>Mission Control</h1><Btn kind="bare" aria-expanded={more} onClick={() => setMore(!more)}>{hidden.length ? `${hidden.length} ${hidden.length === 1 ? 'módulo' : 'módulos'} en reposo` : 'Todos los módulos activos'}</Btn></header>
+    <header className="mission-h"><h1>Misión</h1><Btn kind="bare" aria-expanded={more} onClick={() => setMore(!more)}>{hidden.length ? `${hidden.length} ${hidden.length === 1 ? 'módulo' : 'módulos'} en reposo` : 'Todos los módulos activos'}</Btn></header>
     <AnimatePresence initial={false}>{more && hidden.length > 0 && <motion.div className="chips" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
       {hidden.map(id => <Btn key={id} onClick={() => toggle('pinned', id)}>{TITLE[id]}</Btn>)}</motion.div>}</AnimatePresence>
     <div className="holo-grid"><AnimatePresence>{shown.map((id, i) => { const b = body(id); return <Module key={id} id={id} side={b.side} wide={b.wide} first={i === 0} last={i === shown.length - 1} folded={p.folded.includes(id)} pinned={p.pinned.includes(id)}

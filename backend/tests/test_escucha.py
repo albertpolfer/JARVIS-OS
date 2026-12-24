@@ -278,3 +278,102 @@ def test_the_model_can_close_the_ear(talk):
 def router_hit(t):
     from jarvis import router
     return router.match(t)["tool"]
+
+
+def test_a_badly_heard_name_still_works_with_an_order():
+    for t in ("Harvey, deja de escucharme", "Hardy, escúchame", "Harvey silencio", "Harvey, para descucharme", "Y Hardy, apaga el micrófono"):
+        assert voice.called(t)[0], t
+    for t in ("Harvey viene luego", "Hardy y Laurel eran dos", "Harry, ponte el abrigo", "Harvey escucha esta canción"):
+        assert not voice.called(t)[0], t
+
+
+def test_swallowed_syllables():
+    for t in ("para descucharme", "deja descuchar", "quiero que dejes descucharme", "para de scucharme"):
+        assert voice.order(t) == "deaf", t
+
+
+def test_the_order_alone_is_enough_in_standby(api, monkeypatch):
+    seen = []
+    monkeypatch.setattr(voice.events, "emit", lambda k, d, **_: seen.append(k))
+    assert voice.react("quiero que dejes de escucharme") == "deaf" and "voice.off" in seen
+    voice._stop.clear()
+    assert voice.react("deja de escuchar esa emisora") is None and voice.react("deja de escuchar") is None and voice.react("mi madre dice que deje de escucharme cuando hablo solo por la calle") is None
+
+
+def test_the_wait_hears_a_faint_voice():
+    import numpy as np
+    rng, b = np.random.default_rng(0), voice.Boost()
+    quiet = lambda a: (rng.normal(0, a, voice.CHUNK)).astype(np.int16)      # noqa: E731
+    for _ in range(60):
+        still = b(quiet(20))
+    assert np.std(still) < 300          # el silencio no se convierte en ruido
+    for _ in range(12):
+        far = b(quiet(150))
+    assert 900 < np.std(far) < 2600     # -47 dB sube a su sitio
+    for _ in range(12):
+        near = b(quiet(4000))
+    assert np.std(near) < 4300
+
+
+def test_what_is_not_for_him_leaves_no_trace(talk, monkeypatch):
+    from jarvis import db
+
+    class Tele(Head):
+        async def think(self, *a, **k):
+            yield "gesture", "nada"
+            yield "text", "Esto no debería oírse."
+
+    async def scene(t, drain):
+        monkeypatch.setitem(mind.minds, "x", tele := Tele())
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def on(cid, busy_with=""):
+            yield tele
+        monkeypatch.setattr(mind, "on", on)
+        await t.heard("y en los deportes el Barça ha empatado a dos en la prórroga")
+        await drain()
+        assert not t.sock.of("say") and t.state == "listening"
+        with db.session() as s:
+            assert not s.query(db.Message).filter(db.Message.text.contains("deportes")).count() and not s.query(db.Task).filter(db.Task.prompt.contains("deportes")).count()
+    talk(scene)
+
+
+def test_about_his_own_work(talk):
+    async def scene(t, drain):
+        from jarvis import crew  # noqa: F401
+        Head.gates["revisa el disco entero"] = gate = asyncio.Event()
+        await t.heard("¿Qué estás haciendo?")
+        await drain()
+        assert t.sock.of("say")[-1]["text"] in live.IDLE
+        await t.heard("revisa el disco entero")
+        await drain()
+        turn = t.turn
+        await t.heard("¿qué estás haciendo?")
+        await drain()
+        assert "revisa el disco entero" in " ".join(m["text"] for m in t.sock.of("say")[-3:]) and turn.live
+        await t.heard("trabaja en segundo plano")
+        await drain()
+        assert turn.back and turn in t.behind and t.sock.of("say")[-1]["text"] in live.BACK or "?" in t.sock.of("say")[-1]["text"]
+        await t.heard("cancela esa tarea")
+        await drain()
+        assert not turn.live and t.sock.of("say")[-1]["text"] in live.DROPPED
+        gate.set()
+    talk(scene)
+
+
+def test_speak_louder_and_slower(talk):
+    async def scene(t, drain):
+        await t.heard("habla más alto")
+        await t.heard("Jarvis, habla un poco más despacio")
+        cfg = voice.db.get_setting("voice")
+        assert cfg["volume"] == 1.25 and cfg["speed"] == .9
+    talk(scene)
+
+
+def test_clipped_order_while_he_talks(talk):
+    async def scene(t, drain):
+        t.playing, t.sent = True, ["Y entonces el servidor se quedó sin memoria."]
+        await t.heard("escucharme")
+        assert t.deaf
+    talk(scene)

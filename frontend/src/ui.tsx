@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
-import type { TaskStatus, Visual } from './store'
+import type { TaskStatus } from './store'
 
 export const STATUS: Record<TaskStatus, string> = { pending: 'Empezando', queued: 'En cola', paused: 'En pausa', planning: 'Pensando', awaiting_approval: 'Espera tu permiso', running: 'En marcha', completed: 'Hecho', failed: 'Ha fallado', cancelled: 'Cancelado' }
 export const WHERE = { local: 'En tu PC', cloud: 'Con Claude' }
@@ -67,17 +67,6 @@ export function Danger({ children, onYes, ask = '¿Seguro?' }: { children: React
   const [sure, set] = useState(false)
   useEffect(() => { if (sure) { const t = setTimeout(() => set(false), 3500); return () => clearTimeout(t) } }, [sure])
   return <Btn kind={sure ? 'warn' : 'bare'} onClick={() => sure ? (set(false), onYes()) : set(true)}>{sure ? ask : children}</Btn>
-}
-
-export function Show({ v }: { v: Visual | null }) {
-  if (!v) return null
-  if (v.type === 'table' && v.rows?.length) return <div className="scroll"><table>{v.title && <caption>{v.title}</caption>}<thead><tr>{v.columns?.map((c, i) => <th key={i}>{c}</th>)}</tr></thead><tbody>{v.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table></div>
-  if (v.type === 'bars' && v.items?.length) {
-    const max = v.max || Math.max(...v.items.map(i => Math.abs(i.value ?? 0)), 1e-9)
-    return <div className="bars">{v.title && <h3>{v.title}</h3>}{v.items.map((i, n) => <div key={n}><span>{i.label}</span><i><em style={{ width: `${Math.abs(i.value ?? 0) / max * 100}%` }} /></i><b>{(i.value ?? 0).toLocaleString('es-ES')} {v.unit}</b></div>)}</div>
-  }
-  if (v.type === 'steps' && v.items?.length) return <ol className="steps">{v.items.map((i, n) => <li key={n}><b>{i.label}</b>{i.detail && <p>{i.detail}</p>}</li>)}</ol>
-  return null
 }
 
 /** Markdown mínimo y seguro: nunca inserta HTML. */

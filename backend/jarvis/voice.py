@@ -1,4 +1,4 @@
-"""Voz en local: oído (FastConformer en español), detector de voz (Silero), habla (Supertonic) y la espera a «Jarvis».
+"""Voz en local: oído (FastConformer en español), detector de voz (Silero), habla (Pocket TTS, con Supertonic de reserva) y la espera a «Jarvis».
 
 Tres estados, y siempre se sabe en cuál está:
 - off: micrófono cerrado de verdad. No hay ningún programa de JARVIS leyéndolo.
@@ -17,17 +17,21 @@ import time
 import wave
 from pathlib import Path
 
-from . import config, db, events
+from . import config, db, decir, events, sound
 
 RATE, CHUNK = 16000, 1280       # 80 ms por trozo
 ASR, SUPER = config.MODELS / "asr", config.MODELS / "supertonic"
 EDGE = {"edge-alvaro": ("es-ES-AlvaroNeural", "Álvaro, España (online)"), "edge-elvira": ("es-ES-ElviraNeural", "Elvira, España (online)")}
-VOICES = {**{k: v[1] for k, v in EDGE.items()}, **{f"supertonic-{i}": f"{'Mujer' if i < 5 else 'Hombre'} {i % 5 + 1} (local)" for i in (5, 6, 7, 8, 9, 0, 1, 2, 3, 4)}}
-LOCAL = "supertonic-8"        # la voz de reserva cuando no hay internet o falla la online
+# La voz natural: suena mientras se genera, en este PC y sin cuenta. Modelo de Kyutai (CC BY 4.0); voces CC0 (Marius, Javert) y CC BY 4.0 (VCTK).
+POCKET = config.MODELS / "pocket"
+NATURAL = {f"pocket-{k}": f"{v} (natural, local)" for k, v in {"marius": "Marius", "charles": "Charles", "javert": "Javert", "paul": "Paul", "george": "George", "michael": "Michael", "anna": "Anna", "vera": "Vera", "eponine": "Eponine"}.items()}
+VOICES = {**NATURAL, **{k: v[1] for k, v in EDGE.items()}, **{f"supertonic-{i}": f"{'Mujer' if i < 5 else 'Hombre'} {i % 5 + 1} (local, ligera)" for i in (5, 6, 7, 8, 9, 0, 1, 2, 3, 4)}}
+BEST, LOCAL = "pocket-marius", "supertonic-8"        # la mejor, y la de reserva cuando algo falla
 _m: dict = {}
 _locks = collections.defaultdict(threading.Lock)
 _wake: threading.Thread | None = None
 _stop = threading.Event()
+reading = threading.Event()      # corta lo que se esté leyendo en voz alta
 busy = False        # hay una conversación abierta: «Hey Jarvis» descansa
 state = "off"       # off | standby (con una conversación abierta, status() dice active)
 call: dict = {}     # la última llamada, para una ventana que se acaba de abrir
@@ -51,7 +55,12 @@ def status():
     stt = _has("sherpa_onnx") and (ASR / "encoder.int8.onnx").exists() and base and _oww("silero_vad.onnx").exists()
     tts = _has("sherpa_onnx") and (SUPER / "vocoder.int8.onnx").exists()
     return {"stt": stt, "tts": tts, "wake": stt and _has("sounddevice") and _oww("hey_jarvis_v0.1.onnx").exists(),
-            "state": "active" if busy else state, "error": error, "voices": [{"id": k, "name": v} for k, v in VOICES.items()] if tts else [], "call": call if time.time() - call.get("at", 0) < 20 else None}
+            "state": "active" if busy else state, "error": error, "voices": [{"id": k, "name": v} for k, v in VOICES.items() if k not in NATURAL or natural()] if tts else [], "call": call if time.time() - call.get("at", 0) < 20 else None}
+
+
+def natural():
+    """La voz natural está instalada y bajada entera."""
+    return _has("pocket_tts") and (POCKET / "listo").exists()
 
 
 def devices():
@@ -100,6 +109,22 @@ def _super():
     return _load("supertonic", make)
 
 
+def pocket_env(offline=True):
+    """Los modelos viven con los de JARVIS y, una vez bajados, no se vuelve a preguntar a internet por ellos."""
+    os.environ["HF_HOME"], os.environ["HF_HUB_DISABLE_TELEMETRY"], os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = str(POCKET), "1", "1"
+    if offline:
+        os.environ["HF_HUB_OFFLINE"] = "1"
+
+
+def _pocket(name):
+    def make():
+        pocket_env()
+        from pocket_tts import TTSModel
+        return TTSModel.load_model(language="spanish")
+    m = _load("pocket", make)
+    return m, _load(name, lambda: m.get_state_for_audio_prompt(name.removeprefix("pocket-")))
+
+
 def warm():
     """Carga los modelos en segundo plano para que la primera conversación empiece al momento."""
     st = status()
@@ -124,6 +149,23 @@ PEEK = 40                          # en espera, a los 3,2 s se mira si la frase 
 LONG = 20 * RATE                   # una parrafada se entiende por partes
 
 
+class Boost:
+    """Ganancia automática para la espera: lo dicho desde el sofá llega muy bajo. Sube la voz hasta su sitio sin levantar el ruido de fondo."""
+
+    def __init__(self):
+        self.peak, self.floor, self.gain = 400.0, 60.0, 1.0
+
+    def __call__(self, x):
+        import numpy as np
+        f = x.astype(np.float32)
+        rms = float(np.sqrt(np.mean(f * f))) + 1
+        self.floor = min(rms, self.floor * 1.01) if rms < self.floor * 3 else self.floor * 1.003      # baja al momento y sube despacio
+        self.peak = max(rms, self.peak * .985, 60.0)
+        want = max(1.0, min(12.0, 2200 / self.peak, 260 / max(self.floor, 1)))
+        old, self.gain = self.gain, want if want < self.gain else self.gain + (want - self.gain) * .25
+        return (f * np.linspace(old, self.gain, len(f), dtype=np.float32)).clip(-32000, 32000).astype(np.int16)
+
+
 class Ear:
     """Recibe trozos de 80 ms y devuelve lo que va entendiendo: ('speech'|'partial'|'final', texto)."""
 
@@ -131,7 +173,7 @@ class Ear:
         """`waiting`: en espera solo interesa si lo llaman. No se mira a media frase, y una parrafada que no empieza por su nombre se descarta."""
         from openwakeword.vad import VAD
         _asr()
-        self.vad, self.pre, self.waiting = VAD(), collections.deque(maxlen=6), waiting
+        self.vad, self.pre, self.waiting = VAD(), collections.deque(maxlen=10 if waiting else 6), waiting       # en espera se guarda más: el nombre suele llegar flojo
         self.reset()
 
     def reset(self):
@@ -157,7 +199,7 @@ class Ear:
             self.buf.append(x)
         self.quiet = 0 if voiced else self.quiet + 1
         self.talked += voiced
-        if self.waiting and not self.skip and len(self.buf) == PEEK and not called(self._read())[0]:
+        if self.waiting and not self.skip and len(self.buf) == PEEK and not (called(t := self._read())[0] or alone(t)):
             self.skip, self.buf = True, []
         if self.skip:
             if self.quiet >= 6:
@@ -209,6 +251,11 @@ def _edge(text, name, speed):
     return asyncio.run(asyncio.wait_for(go(), 6))
 
 
+def loud():
+    """Volumen de su voz, aparte del de Windows."""
+    return max(.2, min(1.8, float(db.get_setting("voice").get("volume", 1.0))))
+
+
 def _local(text, name, speed, steps):
     import numpy as np
     if not status()["tts"]:
@@ -217,32 +264,66 @@ def _local(text, name, speed, steps):
     g = so.GenerationConfig()
     name = name if name.startswith("supertonic-") and name in VOICES else LOCAL
     g.sid, g.num_steps, g.speed, g.extra = int(name[-1]), steps, speed, {"lang": "es"}
-    tts, buf = _super(), io.BytesIO()
+    tts = _super()
     with _locks["speak"]:
-        a = tts.generate(text, g)
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(a.sample_rate)
-        w.writeframes((np.array(a.samples, np.float32).clip(-1, 1) * 32767).astype(np.int16).tobytes())
-    return buf.getvalue()
+        a = tts.generate(decir.spell(text), g)
+    out = list(sound.flow([np.array(a.samples, np.float32)], name, a.sample_rate, a.sample_rate, gain=loud()))
+    return sound.wav(np.concatenate(out) if out else np.zeros(a.sample_rate // 10, np.float32), a.sample_rate)
+
+
+def stream(text, rate, stop=None):
+    """La voz natural, a trozos y a la frecuencia pedida: empieza a sonar en una décima. None si toca otra voz o esta no puede."""
+    cfg = db.get_setting("voice")
+    if cfg["voice"] not in NATURAL or not natural() or time.time() < _m.get("rest", 0):
+        return None
+    try:
+        model, state = _pocket(cfg["voice"])
+        text, stop = decir.plainly(plain(text) or "Listo."), stop or threading.Event()
+
+        def go():
+            with _locks["pocket"]:         # el modelo no admite dos frases a la vez
+                try:
+                    for c in model.generate_audio_stream(state, text, stop=stop):
+                        if stop.is_set():
+                            return
+                        yield c.detach().cpu().numpy()
+                except GeneratorExit:       # nadie la escucha ya: que deje de generar
+                    stop.set()
+                    raise
+        it = sound.flow(go(), cfg["voice"], model.sample_rate, rate, max(0.5, min(2.0, float(cfg["speed"]))), loud())
+        first = next(it, None)          # si no llega ni el primer trozo, todavía se está a tiempo de usar la otra voz
+        if first is None:
+            raise VoiceError("La voz natural no ha dado sonido.")
+    except Exception as e:  # noqa: BLE001 - falla el modelo o falta memoria: habla la de reserva y se vuelve a probar al rato
+        if not (stop and stop.is_set()):
+            _m["rest"] = time.time() + 60
+            print(f"Voz natural no disponible, sigo con la de reserva: {type(e).__name__}: {str(e)[:200]}", flush=True)
+        return None
+    import itertools
+    return itertools.chain([first], it)
 
 
 def migrate():
-    """Una sola vez: la voz online resultó lenta y robótica; se vuelve a la local. Se puede elegir otra vez en Ajustes."""
-    if db.get_setting("voice_local_v2"):
-        return
+    """Una sola vez cada paso: la voz online resultó lenta; la local de antes, robótica. Después manda lo que se elija en Ajustes."""
     cfg = dict(db.get_setting("voice"))
-    if cfg.get("voice") in EDGE:
-        cfg["voice"] = LOCAL
-        db.set_setting("voice", cfg)
-    db.set_setting("voice_local_v2", True)
+    if not db.get_setting("voice_local_v2"):
+        if cfg.get("voice") in EDGE:
+            cfg["voice"] = LOCAL
+            db.set_setting("voice", cfg)
+        db.set_setting("voice_local_v2", True)
+    if natural() and not db.get_setting("voice_natural_v3"):
+        if cfg.get("voice") not in NATURAL:
+            db.set_setting("voice", {**cfg, "voice": BEST})
+        db.set_setting("voice_natural_v3", True)
 
 
-def speak(text, steps=4) -> bytes:
-    """Devuelve audio (WAV o MP3; el navegador entiende los dos). Si la voz online falla, habla la local."""
+def speak(text, steps=8) -> bytes:
+    """Devuelve audio entero (WAV o MP3; el navegador entiende los dos). Si falla la voz elegida, habla la de reserva."""
+    import numpy as np
     cfg, text = db.get_setting("voice"), plain(text) or "Listo."
     speed, name = max(0.5, min(2.0, float(cfg["speed"]))), cfg["voice"]
+    if name in NATURAL and (it := stream(text, 24000)):
+        return sound.wav(np.concatenate(list(it)), 24000)
     if name in EDGE:
         try:
             return _edge(text, name, speed)
@@ -273,30 +354,34 @@ _canned: dict = {}
 def canned(text):
     """Frases hechas, ya sintetizadas para que salgan al instante."""
     cfg = db.get_setting("voice")
-    k = (cfg["voice"], cfg["speed"], text)
+    k = (cfg["voice"], cfg["speed"], loud(), text)
     if k not in _canned:
-        _canned[k] = speak(text)
+        wav = speak(text)
+        if k[0] in NATURAL and time.time() < _m.get("rest", 0):       # ha salido con la voz de reserva: no se guarda
+            return wav
+        _canned[k] = wav
     return _canned[k]
 
 
 # --- Su nombre y lo que se le ordena al micrófono -----------------------------------------
 
 # El reconocedor escribe «Jarvis» de muchas maneras: yarvis, y arvis, yar vis, jarris, darvis, karvis, ya vis…
-_NAME = r"(?:(?:(?:y|j|h|g|d|k|c|q|ll|ch|sh|dj|i) ?)?[ae]r+ ?(?:[vbw]it?|ri|vy)[szc]h?|(?:y|ll|j)a ?[vb]is)"
+_NAME = r"(?:(?:(?:y|j|h|g|d|k|c|q|ll|ch|sh|dj|i) ?)?[ae]r+ ?(?:[vbw]it?|ri|vy)[szc]h?|(?:y|ll|j)a ?[vb]is|(?:y|ll|j|dj|ch) ?[ae]r+ ?[dg]i[szt])"
 _AT = re.compile(rf"^(?:(?:oye|hoy(?: es| a)?|hey|ey|eh|ok|okay|y|a|ah|ay|hola|vale|venga|a ver|bueno|perdona|para|espera|no|buenos dias|buenas tardes|buenas noches|buenas)[ ,.!¿?¡]+)?{_NAME}\b[ ,.:;!¿?¡]*")
+_SOFT = re.compile(r"^(?:(?:oye|hey|ey|ok|vale|y|a|no|por favor)[ ,.!]+)?(?:h?ar[bv](?:ey|i|y)s?|hard[iy]s?|harry|yar[bv]i|jar[bv]i|charli[es]*|ya[bv]is?|gar[bv]is?)\b[ ,.:;!¿?¡]*")      # «Harvey», «Hardy»: solo cuentan si detrás viene una orden
 _END = re.compile(rf"[ ,.¿?¡!]+{_NAME}[ .!?]*$")
 SILENCE = re.compile(r"^(?:(?:vale|ok|no|oye|jarvis|por favor|ya)[ ,.]+)*(?:silencio|calla(?:te)?|chis+t?|sh+|basta|ya (?:vale|esta)|no hables(?: mas)?|deja de hablar|suficiente)(?:[ ,.]+(?:ya|jarvis|por favor|un (?:rato|momento)))*$")
 # Dejar de escuchar: se dice de mil maneras y tiene que valer cualquiera. Ante la duda, se apaga: encenderlo es un clic.
 _TAIL = r"(?:[ ,.]+(?:ya|jarvis|por favor|ahora(?: mismo)?|vale|gracias|venga|anda|hombre|todo|nada|mas|a mi|conversar|de una vez|de momento|por (?:ahora|hoy|un rato)|un (?:rato|momento|poco)|hasta .{1,30}|que .{1,40}|cuando .{1,30}|y .{1,30}|si .{1,20}))*[ .]*$"
-_HEAR = r"(?:escuch(?:ar|a|ando|es|e|as)(?:me|nos|te)?|esc?uchar(?:me)?|oir(?:me|nos)?|oyendo(?:me|nos)?|grabar(?:me|nos)?|grabando(?:me)?)"
+_HEAR = r"(?:e?scuch(?:ar|a|ando|es|e|as)(?:me|nos|te)?|esc?uchar(?:me)?|oir(?:me|nos)?|oyendo(?:me|nos)?|grabar(?:me|nos)?|grabando(?:me)?)"
 _MIC = r"(?:micros?|microfonos?|mic|escucha|oidos?|orejas?)"
-DEAF = re.compile(rf"(?:\b(?:deja(?:d|r|s|me|te|rme|rias?)?|dejes|deje|dejame|para(?:r|s)?|pares|cesa(?:r)?)(?: ya| ahora)?(?: de| tu| el)?(?: estar)? {_HEAR}{_TAIL}"
+DEAF = re.compile(rf"(?:\b(?:deja(?:d|r|s|me|te|rme|rias?)?|dejes|deje|dejame|para(?:r|s)?|pares|cesa(?:r)?)(?: ya| ahora)?(?: de| tu| el)?(?: estar)? d?e?{_HEAR}{_TAIL}"
                   rf"|\b(?:ya )?no (?:quiero que )?(?:me |nos )?(?:sigas |estes |continues )?(?:escuches|escuchando(?:me)?|oigas|oyendo(?:me)?|grabes){_TAIL}"
                   rf"|\b(?:apaga|apagar|apagues|apagate|desactiva|desactivar|desactives|desactivate|cierra|cerrar|cierres|desconecta|desconectar|desconectes|corta|cortar|quita|quitar|quites|silencia|silenciar|mutea|mutear|para|parar)(?:te|me|lo)? (?:ya )?(?:(?:el|la|tu|tus|los|de|mi) )*{_MIC}{_TAIL}"
                   rf"|^(?:(?:vale|ok|oye|jarvis|por favor|y|ya|venga|bueno)[ ,.]+)*(?:desconectate|apagate|desactivate|duermete|vete a dormir|a dormir|modo (?:privado|privacidad|sordo)|deja la escucha|microfono (?:apagado|fuera|off)){_TAIL})")
 # «No dejes de escucharme», «¿has dejado de oír?», «¿cómo apago el micrófono?»: hablan de ello, no lo piden.
 _NOT_DEAF = re.compile(r"\bno (?:quiero que |hace falta que |tienes que |puedes )?(?:me )?(?:deje|para|pare|apag|desactiv|cierr|cort|quit|desconect)|\b(?:por que|como|cuando|donde|quien) |\bhas |\bhabias |\bsi (?:te )?(?:apag|dej|desactiv)|\bvolvere? a ")
-TALK = re.compile(r"^(?:(?:vale|ok|oye|jarvis|por favor|y)[ ,.]+)*(?:escucha(?:me)?(?: (?:bien|un (?:rato|momento)))?|(?:activa |abre |pon )?(?:el )?modo (?:de )?conversacion(?: por voz)?|(?:vamos a hablar|hablemos|charlemos|quiero hablar(?: contigo)?|tenemos que hablar)(?: un rato)?)(?:[ ,.]+(?:jarvis|por favor))*$")
+TALK = re.compile(r"^(?:(?:vale|ok|oye|jarvis|por favor|y)[ ,.]+)*(?:escucha(?:me)?(?: (?:bien|un (?:rato|momento)))?|(?:activa |abre |pon )?(?:el )?modo (?:de )?conversacion(?: por voz)?|(?:activa |abre |pon )?(?:el )?modo (?:de )?voz|vuelve a (?:escuchar|oir)(?:me)?|(?:ya )?puedes (?:volver a )?escuchar(?:me)?(?: ya| otra vez)?|(?:vamos a hablar|hablemos|charlemos|quiero hablar(?: contigo)?|tenemos que hablar)(?: un rato)?)(?:[ ,.]+(?:jarvis|por favor))*$")
 
 
 def called(text):
@@ -308,6 +393,8 @@ def called(text):
         head = re.match(r"(para|espera|no|hola|buenos dias|buenas tardes|buenas noches|buenas)\b", n[lead:])     # «Para, Jarvis»: el verbo cuenta
         rest = text[lead + m.end():].strip(" ,.")
         return True, (rest or (text[lead:lead + head.end()] if head else "")).strip()
+    if (m := _SOFT.match(n[lead:])) and order(rest := text[lead + m.end():].strip(" ,.")):
+        return True, rest
     if m := _END.search(n):
         return True, text[:m.start()].strip(" ,¿¡")
     return False, text
@@ -318,6 +405,13 @@ def order(text):
     from .router import norm
     t = norm(text).strip(" ¿?¡!.,")
     return "deaf" if len(t.split()) < 24 and DEAF.search(t) and not _NOT_DEAF.search(t) else "talk" if TALK.match(t) else "silence" if SILENCE.match(t) else None
+
+
+def alone(text):
+    """«Deja de escucharme» sin el nombre, que muchas veces no llega: si la frase es solo eso, vale igual. Apagar de más se arregla con un clic."""
+    from .router import norm
+    t = norm(text).strip(" ¿?¡!.,")
+    return len(t.split()) <= 9 and bool(re.search(r"escuch\w*(?:me|nos)\b|\bmicro", t)) and order(text) == "deaf"
 
 
 # --- En espera -----------------------------------------------------------------------------
@@ -393,7 +487,7 @@ def _window():
 def react(text, sure=False):
     """Una frase oída en espera. Devuelve qué ha hecho: None si no iba con él."""
     yes, rest = called(text)
-    if not (yes or sure):
+    if not (yes or sure or alone(text)):
         return None
     from .router import norm
     what = "silence" if norm(rest).strip(" .!¡") in ("para", "espera", "no") else order(rest)
@@ -424,6 +518,7 @@ def _listen():
     while not _stop.is_set():
         try:
             wake, ear = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx"), Ear(waiting=True)
+            boost = Boost()
             with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=CHUNK, device=cfg.get("input"), callback=feed):
                 _set("standby")
                 fails, cool, best, threshold, named = 0, 0.0, 0.0, cfg["wake_threshold"], 0.0
@@ -437,6 +532,7 @@ def _listen():
                         if ear.on:
                             ear.reset()
                         continue
+                    x = boost(x)
                     if time.time() < cool:
                         continue
                     best = max(best, *wake.predict(x).values())        # «Hey Jarvis» tiene su propio detector, por si el texto sale mal
@@ -445,6 +541,8 @@ def _listen():
                             best = 0.0
                         elif kind == "final":
                             hit, sure = called(text), best >= threshold
+                            if not hit[0] and alone(text):
+                                hit = (True, text)
                             best = 0.0
                             if named:       # «Jarvis…», y tras una pausa, lo que quería
                                 named, text, sure = 0.0, f"Jarvis, {text}" if text and not hit[0] else text or "Jarvis", True

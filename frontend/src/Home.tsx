@@ -3,7 +3,8 @@ import { AudioLines, CornerDownLeft, PhoneOff, Plus, Square, Trash2, Volume2 } f
 import { moodOf } from './mood'
 import { Face } from './face/Face'
 import { act, api, ask, BUSY, decide, get, openConversation, set, toast, unqueue, useStore, type Approval } from './store'
-import { ago, Btn, Danger, Rich, Show, STATUS, WHERE } from './ui'
+import { ago, Btn, Danger, Rich, STATUS, WHERE } from './ui'
+import { Show } from './Grafica'
 import { follow, hush, quiet, speak, start, stop, unlock, useVoice } from './voice'
 
 export function Permit({ a }: { a: Approval }) {
@@ -19,7 +20,7 @@ export function Home() {
   const s = useStore(x => x), v = useVoice(), [typing, setTyping] = useState(false)
   const busy = s.tasks.filter(t => BUSY.includes(t.status)), on = v.phase !== 'idle' && !(v.phase === 'speaking' && !v.you && !v.jarvis)
   const mood = moodOf(s, v)
-  const line = { offline: s.link === 'loading' ? 'Conectando con tu PC' : 'Tu PC no está disponible', listening: 'Te escucho', speaking: 'Hablando', attention: 'Necesito tu permiso', working: v.doing || (busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello'), standby: 'A la espera. Di «Jarvis»', muted: 'Micrófono apagado', thinking: v.phase === 'connecting' ? v.doing || 'Un segundo' : v.phase === 'thinking' ? v.doing || 'Pensando' : busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello', idle: 'A tu disposición, Albert' }[mood]
+  const line = { offline: s.link === 'loading' ? 'Conectando con tu PC' : 'Tu PC no está disponible', listening: 'Te escucho', speaking: 'Hablando', attention: 'Necesito tu permiso', working: v.doing || (busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello'), standby: 'A la espera. Di «Jarvis»', muted: 'Escríbeme lo que quieras', thinking: v.phase === 'connecting' ? v.doing || 'Un segundo' : v.phase === 'thinking' ? v.doing || 'Pensando' : busy.length > 1 ? `${busy.length} encargos en marcha` : 'Trabajando en ello', idle: 'A tu disposición, Albert' }[mood]
   const next = s.todos.filter(t => !t.done && t.due).sort((a, b) => a.due!.localeCompare(b.due!))[0]
   const m = s.metrics
   const mine = busy.find(t => t.origin === 'Voz')?.conversation_id

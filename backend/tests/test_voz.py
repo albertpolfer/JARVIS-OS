@@ -44,3 +44,92 @@ def test_migra_una_sola_vez_de_la_voz_online_a_la_local(monkeypatch):
     store["voice"]["voice"] = "edge-elvira"      # si la elige otra vez a mano, ya no se toca
     voice.migrate()
     assert store["voice"]["voice"] == "edge-elvira"
+
+
+class Trozo:
+    def __init__(self, x):
+        self.x = x
+
+    detach = cpu = lambda self: self
+
+    def numpy(self):
+        return self.x
+
+
+class Modelo:
+    sample_rate = 24000
+    falla = False
+
+    def __init__(self):
+        self.pedido, self.hechos = [], 0
+
+    def get_state_for_audio_prompt(self, name):
+        return name
+
+    def generate_audio_stream(self, state, text, stop=None):
+        import numpy as np
+        self.pedido.append((state, text))
+        for i in range(20):
+            if stop.is_set():
+                return
+            if self.falla and i == 0:
+                raise RuntimeError("sin memoria")
+            self.hechos += 1
+            yield Trozo((.05 * np.sin(np.arange(1920) / 6 + i)).astype(np.float32))
+
+
+def natural(monkeypatch, tmp_path, **cfg):
+    from jarvis import voice
+    m = Modelo()
+    monkeypatch.setattr(voice, "_m", {"pocket": m})
+    monkeypatch.setattr(voice, "natural", lambda: True)
+    monkeypatch.setattr(voice.db, "get_setting", lambda k: {"voice": "pocket-marius", "speed": 1.0, **cfg})
+    return voice, m
+
+
+def test_la_voz_natural_sale_a_trozos_y_bien_escrita(monkeypatch, tmp_path):
+    import numpy as np
+    voice, m = natural(monkeypatch, tmp_path)
+    x = list(voice.stream("Son las 9:30… abro Teams", 48000))
+    assert m.pedido == [("marius", "Son las nueve y media, abro Tims.")]
+    assert len(x) > 10 and abs(sum(map(len, x)) - 20 * 1920 * 2) < 2500
+    assert .06 < np.sqrt(np.mean(np.concatenate(x)[-20000:] ** 2)) < .16       # la voz llega floja y sale a su volumen
+    assert voice.speak("Hola").startswith(b"RIFF")
+
+
+def test_si_se_interrumpe_deja_de_generar(monkeypatch, tmp_path):
+    import threading
+    voice, m = natural(monkeypatch, tmp_path)
+    stop = threading.Event()
+    it = voice.stream("Una frase larga", 24000, stop)
+    next(it)
+    stop.set()
+    assert len(list(it)) <= 2 and m.hechos < 6
+    assert voice.stream("Otra", 24000)          # el modelo queda libre
+
+
+def test_si_la_voz_natural_falla_habla_la_de_reserva(monkeypatch, tmp_path):
+    voice, m = natural(monkeypatch, tmp_path)
+    m.falla = True
+    monkeypatch.setattr(voice, "_local", lambda text, name, speed, steps: b"local:" + name.encode())
+    assert voice.speak("Hola") == b"local:pocket-marius" and voice.stream("Hola", 48000) is None
+    m.falla = False
+    assert voice.stream("Hola", 48000) is None      # no insiste a cada frase
+    voice._m["rest"] = 0
+    assert voice.stream("Hola", 48000)
+
+
+def test_estrena_la_voz_natural_una_sola_vez(monkeypatch):
+    from jarvis import voice
+    store = {"voice": {"voice": "supertonic-8", "speed": 1.1}, "voice_local_v2": True}
+    monkeypatch.setattr(voice.db, "get_setting", lambda k: store.get(k))
+    monkeypatch.setattr(voice.db, "set_setting", lambda k, v: store.__setitem__(k, v))
+    monkeypatch.setattr(voice, "natural", lambda: False)
+    voice.migrate()
+    assert store["voice"]["voice"] == "supertonic-8"      # sin instalarla no se toca nada
+    monkeypatch.setattr(voice, "natural", lambda: True)
+    voice.migrate()
+    assert store["voice"] == {"voice": voice.BEST, "speed": 1.1}
+    store["voice"] = {"voice": "supertonic-8", "speed": 1.1}
+    voice.migrate()
+    assert store["voice"]["voice"] == "supertonic-8"

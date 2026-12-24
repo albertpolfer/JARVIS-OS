@@ -2,10 +2,13 @@
 import { useSyncExternalStore } from 'react'
 import { beat, beatOf } from './face/live'
 
-export type Visual =
-  | { type: 'table'; title?: string; columns: string[]; rows: string[][] }
-  | { type: 'bars'; title?: string; unit?: string; max?: number | null; items: { label: string; value: number }[] }
-  | { type: 'steps'; title?: string; items: { label: string; detail?: string }[] }
+/** Lo que se enseña además de decirlo. Cada tipo usa solo sus campos; los pinta Grafica.tsx. */
+export interface Visual {
+  type: 'table' | 'bars' | 'steps' | 'line' | 'area' | 'donut' | 'gauge' | 'number' | 'timeline' | 'flow' | 'compare' | 'scene'
+  title?: string; unit?: string; note?: string; min?: number | null; max?: number | null; value?: number
+  columns?: string[]; rows?: string[][]; items?: { label: string; value?: number; detail?: string; when?: string; pros?: string[]; cons?: string[] }[]
+  x?: string[]; series?: { name?: string; values: (number | null)[] }[]; nodes?: { id: string; label: string; detail?: string }[]; links?: { from: string; to: string; label?: string }[]; svg?: string
+}
 export type TaskStatus = 'pending' | 'queued' | 'paused' | 'planning' | 'awaiting_approval' | 'running' | 'completed' | 'failed' | 'cancelled'
 export interface Message { id: string; conversation_id: string; role: 'user' | 'assistant'; text: string; data: Visual | null; task_id: string | null; created: string; queued?: boolean }
 export interface Conversation { id: string; title: string; updated: string }
@@ -170,6 +173,7 @@ function apply({ type, seq, data }: Ev) {
     case 'conversation.deleted': p.conversations = out(s.conversations, data.id); p.tasks = s.tasks.filter(t => t.conversation_id !== data.id); p.messages = Object.fromEntries(Object.entries(s.messages).filter(([k]) => k !== data.id)); if (s.current === data.id) p.current = null; break
     case 'draft': p.drafts = { ...s.drafts, [data.task_id]: { text: data.text, doing: data.doing } }; if (data.doing && s.drafts[data.task_id]?.doing !== data.doing) feed('paso', data.doing, data.task_id); break
     case 'task': p.tasks = up(s.tasks, data); if (data.finished && !s.tasks.find(t => t.id === data.id)?.finished) feed('fin', `${data.title}: ${data.status === 'completed' ? 'hecho' : data.status === 'failed' ? 'ha fallado' : 'cancelado'}`, data.id); if (data.finished && !s.tasks.find(t => t.id === data.id)?.finished) { if (data.status === 'failed') beat('error'); else if (data.status === 'completed' && s.jobs.some(j => j.task_id === data.id)) beat('exito') } if (data.finished && s.drafts[data.id]) { p.drafts = { ...s.drafts }; delete p.drafts[data.id] } break
+    case 'task.deleted': p.tasks = out(s.tasks, data.id); if (s.messages[data.conversation_id]) p.messages = { ...s.messages, [data.conversation_id]: s.messages[data.conversation_id].filter(m => m.task_id !== data.id) }; break
     case 'task.log': p.logs = { ...s.logs, [data.task_id]: [...(s.logs[data.task_id] || []).filter(l => l.id !== data.id), data] }; feed('paso', data.text, data.task_id); break
     case 'approval': p.approvals = data.status === 'pending' ? up(s.approvals, data) : out(s.approvals, data.id); if (data.status === 'pending' && !s.approvals.some(a => a.id === data.id)) { feed('permiso', data.reason, data.task_id); beat('duda') } break
     case 'job': p.jobs = s.jobs.some(j => j.task_id === data.task_id) ? s.jobs.map(j => j.task_id === data.task_id ? data : j) : [data, ...s.jobs]; break

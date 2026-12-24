@@ -8,7 +8,8 @@ import { Face } from './face/Face'
 import { Permit } from './Home'
 import { Presence } from './Presence'
 import { act, api, ask, BUSY, pair, set, toast, useStore } from './store'
-import { Btn, Rich, Show } from './ui'
+import { Btn, Rich } from './ui'
+import { Show } from './Grafica'
 import { follow, hush, start, stop, useVoice } from './voice'
 
 type Invoke = (cmd: string, args?: object) => Promise<unknown>

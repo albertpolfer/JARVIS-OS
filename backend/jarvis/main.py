@@ -9,11 +9,11 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from . import __version__, auth, config, crew, db, digest, door, events, improve, live, memory, mind, notify, orchestrator, providers, psast, recall, scheduler, tools, vault_sync, voice
+from . import __version__, auth, config, crew, db, digest, door, events, improve, live, memory, mind, notify, orchestrator, providers, psast, recall, scheduler, sound, tools, vault_sync, voice
 from .agents import AGENTS
 from .providers import claude, local
 from .tools import desktop, files, system
@@ -288,7 +288,7 @@ async def ws_voice(sock: WebSocket):
     with contextlib.suppress(WebSocketDisconnect, RuntimeError, ValueError):
         hi = await asyncio.wait_for(sock.receive_json(), 10)
         cid, text = hi.get("conversation_id"), hi.get("text")
-        await live.Talk(sock, d, cid if isinstance(cid, str) else None, "attention" if hi.get("mode") == "attention" else "talk", text[:2000] if isinstance(text, str) else "").run()
+        await live.Talk(sock, d, cid if isinstance(cid, str) else None, "attention" if hi.get("mode") == "attention" else "talk", text[:2000] if isinstance(text, str) else "", hi["rate"] if isinstance(hi.get("rate"), int) else 0).run()
 
 
 @app.post("/mcp")
@@ -657,6 +657,7 @@ class VoiceCfg(BaseModel):
     voice: str = Field("supertonic-8", pattern=r"^[\w-]{3,60}$")
     model: Literal["haiku", "sonnet", "opus"] = "sonnet"
     speed: float = Field(1.0, ge=0.5, le=2)
+    volume: float = Field(1.0, ge=0.3, le=1.6)
     input: int | None = None
     wake_threshold: float = Field(0.5, ge=0.1, le=0.95)
     standby: bool = True
@@ -751,10 +752,15 @@ async def voice_info(_=D):
 
 class Say(In):
     text: str = Field(min_length=1, max_length=6000)
+    rate: int = Field(0, ge=0, le=96000)
 
 
 @app.post("/api/voice/speak")
 async def voice_out(b: Say, _=D):
+    voice.reading.set()
+    voice.reading = stop = threading.Event()
+    if b.rate >= 8000 and (it := await asyncio.to_thread(voice.stream, b.text, b.rate, stop)):
+        return StreamingResponse((sound.pcm(c) for c in it), media_type="application/octet-stream")
     try:
         return Response(await asyncio.to_thread(voice.speak, b.text), media_type="audio/wav")
     except voice.VoiceError as e:

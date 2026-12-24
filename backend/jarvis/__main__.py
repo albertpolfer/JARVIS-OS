@@ -85,11 +85,30 @@ def voice_models():
             shutil.move(next((Path(tmp) / "x").iterdir()), dest)
     print("Descargando palabra de activación…", flush=True)
     download_models(model_names=["hey_jarvis_v0.1"])
+    natural_voice()
     print("Voz lista.")
     try:
         meaning_model()
     except OSError as e:        # la memoria sigue buscando por palabras
         print(f"Sin búsqueda por significado de momento: {e}")
+
+
+def natural_voice():
+    """Voz natural (Pocket TTS de Kyutai, CC BY 4.0), a la versión exacta que fija la librería. Si falla, JARVIS habla con la de reserva."""
+    from . import voice
+    if voice.natural() or not voice._has("pocket_tts"):
+        return
+    print("Descargando la voz natural (unos 400 MB)…", flush=True)
+    voice.POCKET.mkdir(parents=True, exist_ok=True)
+    voice.pocket_env(offline=False)
+    try:
+        from pocket_tts import TTSModel
+        m = TTSModel.load_model(language="spanish")
+        for v in voice.NATURAL:
+            m.get_state_for_audio_prompt(v.removeprefix("pocket-"))
+        (voice.POCKET / "listo").write_text("Pocket TTS, español. Modelo de Kyutai, licencia CC BY 4.0.\n", "utf-8")
+    except Exception as e:  # noqa: BLE001 - sin internet o sin espacio: se queda la de reserva
+        print(f"Sin voz natural de momento: {type(e).__name__}: {e}")
 
 
 def meaning_model():
