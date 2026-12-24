@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from . import db, events, memory, notify, router
+from . import db, events, initiative, memory, notify, router
 from .providers import SWITCH, ProviderError, pick
 from .tools import REGISTRY, NeedsApproval, ToolError, execute
 
@@ -115,7 +115,7 @@ async def _run(task_id):
     if time.time() - t0 > 20:
         with db.session() as s:
             t = s.get(db.Task, task_id)
-        if t and t.status in ("completed", "failed"):
+        if t and t.status in ("completed", "failed") and t.title != initiative.MAIL:
             notify.send("Encargo terminado" if t.status == "completed" else "Un encargo ha fallado", t.title, "info" if t.status == "completed" else "warning")
     if job:
         crew.after(task_id)         # al final: el aviso de «todo listo» va detrás del de este encargo

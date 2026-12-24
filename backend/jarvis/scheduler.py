@@ -120,6 +120,7 @@ async def _guardian():
 
 async def _look():
     await asyncio.to_thread(initiative.look)
+    await initiative.agenda()
 
 
 def _backup():

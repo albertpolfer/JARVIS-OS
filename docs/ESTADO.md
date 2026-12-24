@@ -29,7 +29,7 @@ Versión 2.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 T
 
 - **Micrófono de casa:** llega muy flojo aunque Windows lo tiene al máximo. JARVIS lo compensa, pero de cerca acierta más.
 - **Con el micrófono apagado** no puede oír «vuelve a escuchar»: se enciende con el botón, con Ctrl+Alt+J o escribiéndole.
-- **Voces:** el modelo es francés e inglés de origen y habla español con algo de acento.
+- **Voces:** están medidas, no escuchadas por una persona: cuál suena mejor lo dices tú en Ajustes > Voz.
 - **Modelo local:** la conexión con LM Studio y Ollama está hecha, pero en ese PC no hay ningún modelo descargado.
 - **Deshacer** cubre archivos. No deshace correos enviados, instalaciones ni ajustes de Windows.
 - **Uso de Claude:** se cuentan los tokens; lo que queda del plan no lo dice Claude Code.
@@ -40,7 +40,7 @@ Versión 2.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 T
 
 1. Una conversación de verdad con tu voz y los altavoces, y ajustar con lo que salga.
 2. iPhone real con Tailscale: avisos, micrófono y vuelta de la suspensión.
-3. Preparar información antes de una reunión: hoy solo consulta la agenda cuando se lo pides.
+3. Preparar mejor las reuniones: hoy avisa y saca los recuerdos relacionados; falta cruzarlo con correos y documentos.
 4. Un modelo pequeño en el PC para cuando Claude no esté disponible.
 5. App nativa de iPhone, si la web se queda corta.
 6. Cifrar la base de datos y firmar la aplicación.

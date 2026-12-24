@@ -49,6 +49,8 @@ def aloud(title, body, level):
     """Cómo lo diría una persona. Solo recordatorios, el parte del día y las ideas: leer en voz alta cada aviso cansa."""
     if level == "reminder":
         return f"Albert, un recordatorio: {title}."
+    if level == "meeting":      # el título lo ha escrito quien convoca: se dice, pero no entra en la charla como si fuera de JARVIS
+        return f"Albert, {title[0].lower() + title[1:]}."
     return f"{title}. {body}" if level in ("brief", "idea") else ""
 
 

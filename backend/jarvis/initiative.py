@@ -4,6 +4,7 @@ Sale de lo que ya está guardado en este PC, sin gastar del plan de Claude. Cada
 aunque se reinicie. El nivel, las horas de silencio y si lo dice en voz alta se eligen en Ajustes.
 """
 import ctypes
+import json
 import os
 import re
 import time
@@ -15,6 +16,12 @@ from . import db
 
 LEVELS = ("silencio", "discreto", "normal", "iniciativa")
 AWAY, STRETCH = 5 * 60, 150 * 60        # sin tocar el PC cuenta como ausente; seguido sin parar, merece una pausa
+MAIL = "Resumen de Outlook"
+AGENDA = ("Mira, SOLO EN LECTURA, mi correo y mi calendario de Outlook y mis chats de Teams, con los conectores que tengas. No envíes, borres, muevas ni respondas nada. "
+          "Responde ÚNICAMENTE con un JSON, sin texto antes ni después: "
+          '{"sin_leer": número o null, "correos": [{"de": "...", "asunto": "..."}] (máximo 5, los más recientes sin leer), '
+          '"reuniones_hoy": [{"hora": "HH:MM", "titulo": "..."}], "teams_sin_leer": número o null}. '
+          "Si no puedes consultar algo, pon null en ese dato y no inventes nada.")
 _since = None                           # desde cuándo lleva Albert delante sin una pausa
 
 
@@ -185,6 +192,42 @@ def halfway(now):
         return s.scalar(select(db.Task.title).join(db.Job, db.Job.task_id == db.Task.id).where(db.Task.status == "paused", db.Task.created < _utc(now - timedelta(days=1))).order_by(db.Task.created.desc()).limit(1))
 
 
+def meetings(now):
+    """Las reuniones de hoy según la última consulta a Outlook: [(hora, título)]. Sin consulta de hoy, ninguna."""
+    with db.session() as s:
+        text = s.scalar(select(db.Task.result).where(db.Task.title == MAIL, db.Task.status == "completed", db.Task.finished >= _utc(now.replace(hour=0, minute=0, second=0, microsecond=0))).order_by(db.Task.finished.desc()).limit(1))
+    out = []
+    try:
+        for r in json.loads(text[text.index("{"):text.rindex("}") + 1])["reuniones_hoy"] if text else ():
+            if m := re.search(r"(\d{1,2}):(\d{2})", str(r.get("hora"))):
+                out.append((now.replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0), " ".join(str(r.get("titulo") or "Reunión").split())[:120]))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return []
+    return sorted(out)
+
+
+def soon(now):
+    """La reunión que empieza dentro de nada, con lo que JARVIS recuerda del tema. (título, cuerpo, clave)"""
+    from . import memory
+    from .router import norm
+    for at, title in meetings(now):
+        left = round((at - now).total_seconds() / 60)
+        if 1 <= left <= 12:
+            words = {w for w in re.findall(r"\w{5,}", norm(title))} - {"reunion", "seguimiento", "semanal", "equipo", "llamada", "revision"}
+            know = [m["title"] for m in memory.search(title, limit=6) if words & set(re.findall(r"\w{5,}", norm(m["title"] + " " + m["body"])))][:2] if words else []
+            return f"En {_n(left, 'minuto', 'minutos')}: {title}", f"Recuerdo de esto: {_join(know)}." if know else "", f"reunion:{at:%Y-%m-%d %H:%M}"
+    return None
+
+
+async def agenda(now=None, away=None):
+    """Con el nivel más alto, consulta Outlook una vez por la mañana (solo lectura) para poder avisar de las reuniones. Gasta un poco del plan."""
+    from . import providers, work
+    now, away = now or datetime.now(), idle() if away is None else away
+    if rank() < 3 or asleep(now) or now.weekday() > 4 or not 7 <= now.hour < 11 or (away or 0) >= AWAY or not (await providers.status())["ready"] or not once(f"agenda:{now:%Y-%m-%d}", now=now):
+        return None
+    return work.launch(AGENDA, origin="JARVIS", title=MAIL)
+
+
 def said(minutes=45, skip=()):
     """Lo último que JARVIS ha dicho por iniciativa propia, para que entienda «sí, hazlo». Solo avisos suyos, nunca texto de webs ni correos."""
     with db.session() as s:
@@ -202,6 +245,8 @@ def look(now=None, away=None):
     if not here or asleep(now) or rank() < 2:
         return None
     day = now.strftime("%Y-%m-%d")
+    if (m := soon(now)) and once(m[2], now=now):
+        return notify.send(m[0], m[1], "meeting")
     if 6 <= now.hour < 13 and (t := morning(now)) and once("parte:" + day, now=now):
         return notify.send("Buenos días, Albert", t, "brief")
     if (f := failing(now)) and once("fallo:" + f[0][:60], now=now):

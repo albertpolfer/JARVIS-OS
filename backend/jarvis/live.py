@@ -338,6 +338,8 @@ class Talk:
             while True:
                 e = await q.get()
                 d = e["data"]
+                if e["type"] == "task" and d["title"] == initiative.MAIL:      # la consulta de la agenda se ve en Inicio: no se cuenta
+                    continue
                 if e["type"] == "task" and d["status"] in ("running", "planning", "queued"):
                     self.jobs[d["id"]] = True
                 elif e["type"] == "approval" and d["status"] == "pending" and work.job(d["task_id"]):
@@ -346,7 +348,7 @@ class Talk:
                     await self._free()
                     self.fresh()
                     self.touched = time.time()
-                    self.notes.append(f"Acabas de decirle por tu cuenta: {d['say']}")
+                    self.notes.append("Acabas de avisarle de una reunión que empieza enseguida" if d["level"] == "meeting" else f"Acabas de decirle por tu cuenta: {d['say']}")
                     self.say(d["say"])
                 elif e["type"] == "task" and d["id"] in self.jobs and d["status"] in ("completed", "failed") and work.job(d["id"]):
                     self.jobs.pop(d["id"])

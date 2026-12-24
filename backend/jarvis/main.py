@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from . import __version__, auth, checks, config, crew, db, digest, door, events, improve, live, meaning, memory, mind, notify, orchestrator, providers, psast, quien, recall, router, scheduler, sound, tools, usage, vault_sync, voice
+from . import __version__, auth, checks, config, crew, db, digest, door, events, improve, initiative, live, meaning, memory, mind, notify, orchestrator, providers, psast, quien, recall, router, scheduler, sound, tools, usage, vault_sync, voice
 from .agents import AGENTS
 from .providers import claude, local
 from .tools import desktop, files, system
@@ -355,19 +355,12 @@ async def open_app(b: OpenApp, d=D):
         raise HTTPException(422, str(e))
 
 
-AGENDA = ("Mira, SOLO EN LECTURA, mi correo y mi calendario de Outlook y mis chats de Teams, con los conectores que tengas. No envíes, borres, muevas ni respondas nada. "
-          "Responde ÚNICAMENTE con un JSON, sin texto antes ni después: "
-          '{"sin_leer": número o null, "correos": [{"de": "...", "asunto": "..."}] (máximo 5, los más recientes sin leer), '
-          '"reuniones_hoy": [{"hora": "HH:MM", "titulo": "..."}], "teams_sin_leer": número o null}. '
-          "Si no puedes consultar algo, pon null en ese dato y no inventes nada.")
-
-
 @app.post("/api/agenda/refresh", status_code=202)
 async def agenda_refresh(d=D):
     """Lanza una consulta puntual a Outlook. Solo se hace cuando se pulsa Actualizar, para no gastar tokens."""
     from . import work
     try:
-        return work.launch(AGENDA, origin=d.name, title="Resumen de Outlook")
+        return work.launch(initiative.AGENDA, origin=d.name, title=initiative.MAIL)
     except tools.ToolError as e:
         raise HTTPException(422, str(e))
 
