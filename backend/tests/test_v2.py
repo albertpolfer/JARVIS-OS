@@ -456,15 +456,27 @@ def test_misheard_name_still_switches_off(t):
     assert not voice.called(t.split(" des")[0].split(", ")[0] + " lo que pasa")[0]
 
 
-def test_every_sentence_starts_at_the_same_volume():
+def test_volume_between_sentences():
+    """La voz elegida ya sale pareja: tocarla no puede empeorarla (medido en el PC, un arreglo anterior lo hacía). Lo que sí se sale, se corrige."""
     import numpy as np
     from jarvis import sound
-    rng, out = np.random.default_rng(0), []
-    for k, db_ in enumerate((-28, -16, -24, -17, -27, -20)):
-        x = (rng.normal(0, 1, 48000) * 10 ** (db_ / 20)).astype(np.float32)
-        y = np.concatenate(list(sound.flow((x[i:i + 1920] for i in range(0, len(x), 1920)), "prueba-nivel", 24000, 24000)))
-        out.append(20 * np.log10(np.sqrt((y[:12000] ** 2).mean())))     # el primer medio segundo, donde se notaba la bajada
-    assert np.ptp(out) < 4 and abs(np.mean(out) + 19) < 2, out
+    rng = np.random.default_rng(0)
+
+    def run(levels, whole=False):
+        out = []
+        for db_ in levels:
+            x = rng.normal(0, 1, 60000) * np.repeat(rng.choice([1, .3, .7, .1], 25), 2400)       # sílabas fuertes y flojas, como al hablar
+            x = (x / np.sqrt((x ** 2).mean()) * 10 ** (db_ / 20)).astype(np.float32)
+            y = np.concatenate(list(sound.flow((x[i:i + 1920] for i in range(0, len(x), 1920)), "prueba-nivel", 24000, 24000, whole=whole)))
+            out.append(20 * np.log10(np.sqrt((y ** 2).mean())))
+        return np.array(out)
+    sound._usual.clear()
+    close = np.array([-24, -23, -25, -24, -23.5, -24.5, -23, -25, -24, -24])
+    out = run(close)[1:]
+    assert out.std() < close.std() + .25 and abs(out.mean() + 19) < 2.5, out
+    far = np.array([-24, -24, -36, -24, -12, -24])
+    assert np.ptp(run(far)) < 18
+    assert np.ptp(run(far, whole=True)) < 1.5       # nadie espera: sale clavada
 
 
 def test_calls_a_specialist_by_name(api, slow):

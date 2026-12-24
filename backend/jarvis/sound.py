@@ -12,7 +12,7 @@ _usual: dict = {}               # nivel habitual de cada voz, en dB
 class Level:
     """Mantiene la voz al mismo volumen. Cada voz tiene su nivel habitual, que se aprende: las frases empiezan con él, sin esperar,
     y lo que se va oyendo de la frase pesa cada vez más. Fiarse solo del principio engaña: una palabra fuerte hundía el resto. Nunca satura."""
-    TRUST, WINDOW, SPEED, AHEAD = 1.0, 3.0, 8, .3       # segundos que vale lo aprendido, memoria de la frase, dB por segundo y espera si la voz es nueva
+    TRUST, WINDOW, SPEED, AHEAD = 4.0, 3.0, 8, .3       # segundos que vale lo aprendido, memoria de la frase, dB por segundo y espera si la voz es nueva
 
     def __init__(self, voice, rate, whole=False):
         self.voice, self.rate, self.whole, self.gain, self.held = voice, rate, whole, None, []
@@ -30,8 +30,10 @@ class Level:
     def _want(self):
         db = _db(self.power)
         if self.usual is not None:
-            h = min(self.heard, self.WINDOW)
-            db = (self.TRUST * self.usual + h * db) / (self.TRUST + h)
+            # Si la frase se sale mucho de lo normal en esta voz, lo aprendido deja de mandar; con menos de un segundo oído aún no se sabe.
+            h, odd = min(self.heard, self.WINDOW), max(0.0, abs(db - self.usual) - 3) if self.heard > .8 else 0.0
+            trust = self.TRUST / (1 + (odd / 2) ** 2)
+            db = (trust * self.usual + h * db) / (trust + h)
         return float(np.clip(TARGET / 10 ** (db / 20), .25, 6))
 
     def __call__(self, x, last=False):

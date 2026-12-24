@@ -28,9 +28,9 @@ def rms(x):
 
 
 def test_even_volume():
-    """Dos frases, una floja y otra fuerte: suenan casi igual, y la segunda ya empieza a su volumen."""
+    """Dos frases, una floja y otra fuerte: se acercan. No se igualan del todo a propósito: corregir deprisa empeoraba la voz real (medido en el PC)."""
     out = [np.concatenate(list(sound.flow(np.array_split(tone(24000, 3, a), 37), "prueba", 24000, 48000))) for a in (.03, .05, .04)]
-    assert all(abs(rms(x[len(x) // 2:]) + 19) < 1.5 for x in out) and max(abs(x).max() for x in out) <= 1
+    assert all(abs(rms(x[len(x) // 2:]) + 19) < 3 for x in out) and max(abs(x).max() for x in out) <= 1
 
 
 @pytest.mark.parametrize("to", [48000, 44100, 24000, 16000])

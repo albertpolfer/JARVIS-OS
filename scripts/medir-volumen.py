@@ -64,8 +64,8 @@ if __name__ == "__main__":
             v, d = np.array([loud(p) for p in f]), [dip(p) for p in f]
             print(f"  {label:28} {np.ptp(v):4.1f} / {v.std():.2f} / {np.mean(d):.1f} y {max(d):.1f}")
         show("sin tratar", [np.concatenate(c) for c, _ in takes])
-        for trust in (.5, 1, 2, 4, 1000):
-            for speed in (4, 8):
+        for trust in (2, 4, 1000):
+            for speed in (8,):
                 show(f"confianza {trust} s, {speed} dB/s", treat(takes, name, TRUST=trust, SPEED=speed))
         out[name] = [[int(round(float(x))) for x in db(frames(np.concatenate(c), r))] for c, _ in takes[:12]]
     print("\nTrazas de la primera pasada (dB cada 40 ms):")
