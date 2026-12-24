@@ -66,7 +66,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--cyan); box-shado
 .apps li.ok::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok) }
 
 @media (max-width: 860px) {
-  .home { grid-template-rows: auto clamp(210px, 38dvh, 360px) auto minmax(0, 1fr) }
   .holo.wide { grid-column: auto } .cmd { grid-template-columns: 120px 1fr } .cmd dd { font-size: 24px } .holo-grid { gap: 12px }
   .mission-h h1 { font-size: 24px }
 }
