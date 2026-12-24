@@ -1,6 +1,7 @@
 """Recordatorios, encargos programados y vigilancia del equipo."""
 import asyncio
 import re
+import sqlite3
 from datetime import datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -8,7 +9,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from sqlalchemy import select
 
-from . import db, events, initiative, memory, notify, vault_sync
+from . import config, db, events, initiative, memory, notify, vault_sync
 
 _s: AsyncIOScheduler | None = None
 _loop = None
@@ -121,6 +122,17 @@ async def _look():
     await asyncio.to_thread(initiative.look)
 
 
+def _backup():
+    """Una copia al día sin que Albert se acuerde. Si falla, lo dice."""
+    if not initiative.once("copia", 22):
+        return
+    from .__main__ import backup
+    try:
+        backup(config.DATA / "backups", work=False)
+    except (OSError, sqlite3.Error, SystemExit) as e:
+        notify.send("No he podido hacer la copia de seguridad", str(e)[:300], "warning")
+
+
 async def _vault():
     await asyncio.to_thread(vault_sync.sync)
     events.emit("vault.sync", vault_sync.last, persist=False)
@@ -132,6 +144,7 @@ def start():
     _s = AsyncIOScheduler()
     _s.start()
     _s.add_job(_guardian, "interval", minutes=5, id="guardian", next_run_time=datetime.now().astimezone() + timedelta(seconds=30))
+    _s.add_job(_backup, "interval", hours=1, id="backup", next_run_time=datetime.now().astimezone() + timedelta(minutes=4))
     _s.add_job(_look, "interval", minutes=5, id="initiative", next_run_time=datetime.now().astimezone() + timedelta(seconds=75))
     _s.add_job(_vault, "interval", minutes=10, id="vault", next_run_time=datetime.now().astimezone() + timedelta(seconds=20))
     _s.add_job(lambda: memory.purge(), "interval", hours=12, id="purge", next_run_time=datetime.now().astimezone() + timedelta(minutes=2))

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Download, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { act, api, ask, BUSY, useStore, type Agent, type Approval, type Memory as Mem, type Project, type Schedule, type Task, type TaskLog, type Todo, type Visual } from './store'
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { Download, List, Orbit, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { act, api, ask, BUSY, trail, useStore, type Agent, type Approval, type Memory as Mem, type Project, type Schedule, type Task, type TaskLog, type Todo, type Visual } from './store'
 import { ago, Btn, Danger, due, Empty, Field, Meter, Panel, Rich, Sheet, STATUS, Switch, WHERE } from './ui'
+import { Constelacion } from './Constelacion'
 import { Show } from './Grafica'
 import { Permit } from './Home'
 import { Jobs, jobsOf } from './Jobs'
@@ -103,15 +104,20 @@ function Past({ id, onDone }: { id?: string; onDone: () => void }) {
   return <>{l?.map(v => <div className="row" key={v.id} style={{ flexWrap: 'wrap' }}><span style={{ minWidth: 200 }}><b>{v.data.title}</b><small>{v.data.body?.slice(0, 200)}</small><small>{v.action === 'delete' ? 'Borrado' : 'Cambiado'} {ago(v.at).toLowerCase()}</small></span><Btn onClick={async () => { if (await act(api(`/memory/versions/${v.id}/restore`, 'POST'), 'Recuperado')) onDone() }}>Recuperar</Btn></div>)}{l && !l.length && <Empty>No hay versiones anteriores.</Empty>}</>
 }
 export function Memory() {
+  const [sky, setSky] = useState(() => localStorage.getItem('jarvis.cielo') !== '0'), [every, setEvery] = useState<Mem[]>([])
   const rev = useStore(s => s.memoryRev), projects = useStore(s => s.projects), online = useStore(s => s.link === 'online'), [q, setQ] = useState(''), [kind, setKind] = useState(''), [list, setList] = useState<Mem[] | null>(null), [ed, setEd] = useState<Partial<Mem> | null>(null), [old, setOld] = useState<string | null>(null), vault = useStore(s => s.vault)
   useEffect(() => { const t = setTimeout(() => api<Mem[]>(`/memory?${new URLSearchParams({ q, kind })}`).then(setList).catch(() => setList(l => l ?? [])), 180); return () => clearTimeout(t) }, [q, kind, rev, online])
+  useEffect(() => { void api<Mem[]>('/memory').then(l => setEvery(l.filter(m => m.status !== 'proposed'))).catch(() => {}) }, [rev, online])
+  const lit = useMemo(() => q || kind ? new Set((list ?? []).map(m => m.id)) : null, [q, kind, list]), map = sky && every.length > 3
   const body = (m: Partial<Mem>) => ({ title: m.title, body: m.body, kind: m.kind, importance: m.importance, project_id: m.project_id ?? null, status: m.status, share: m.share })
   const prop = list?.filter(m => m.status === 'proposed') ?? [], rest = list?.filter(m => m.status !== 'proposed') ?? []
   return <Page title="Memoria" side={<div className="acts"><Btn onClick={() => setOld('')}>Recuperar</Btn><a className="btn btn-line" href="/api/memory/export" download><Download size={18} />Exportar</a><Btn kind="main" onClick={() => setEd({ kind: 'personal', importance: 3, status: 'confirmed', share: false })}><Plus size={18} />Añadir</Btn></div>}>
     {vault && vault.at > 0 && <small className={vault.ok ? '' : 'late'}>MegaMind: {vault.text}, {ago(new Date(vault.at * 1000).toISOString()).toLowerCase()}</small>}
     <div className="form"><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar en la memoria" aria-label="Buscar en la memoria" /><div className="seg">{[['', 'Todo'], ...Object.entries(KIND)].map(([k, l]) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}</div></div>
     {prop.length > 0 && <Panel title="JARVIS propone recordar">{prop.map(m => <div className="row" key={m.id} style={{ flexWrap: 'wrap' }}><span style={{ minWidth: 220 }}><b>{m.title}</b><small>{m.body}</small></span><Btn onClick={() => act(api(`/memory/${m.id}`, 'PUT', { ...body(m), status: 'confirmed' }), 'Guardado')}>Recordar</Btn><Btn kind="bare" onClick={() => act(api(`/memory/${m.id}`, 'DELETE'))}>Descartar</Btn></div>)}</Panel>}
-    <Panel>{rest.map(m => <button type="button" className="row" key={m.id} onClick={() => setEd(m)}><span><b>{m.title}</b>{m.body !== m.title && <small style={{ whiteSpace: 'pre-wrap' }}>{m.body.slice(0, 220)}</small>}<small>{KIND[m.kind]}. {ago(m.updated)}. {m.share ? 'Claude puede usarlo' : 'Solo en tu PC'}</small></span></button>)}
+    {every.length > 3 && <div className="cielo-m"><Btn kind="bare" aria-pressed={sky} onClick={() => { localStorage.setItem('jarvis.cielo', sky ? '0' : '1'); setSky(!sky) }}>{sky ? <List size={16} /> : <Orbit size={16} />}{sky ? 'Ver como lista' : 'Ver como mapa'}</Btn></div>}
+    {map && <Constelacion all={every} lit={lit} onOpen={setEd} />}
+    <Panel>{(map && !q ? [] : rest).map(m => <button type="button" className="row" key={m.id} onClick={() => setEd(m)}><span><b>{m.title}</b>{m.body !== m.title && <small style={{ whiteSpace: 'pre-wrap' }}>{m.body.slice(0, 220)}</small>}<small>{KIND[m.kind]}. {ago(m.updated)}. {m.share ? 'Claude puede usarlo' : 'Solo en tu PC'}</small></span></button>)}
       {list && !rest.length && <Empty>{q ? 'No hay recuerdos que coincidan.' : 'Di «recuerda que…» o añade el primero aquí.'}</Empty>}</Panel>
     <Sheet open={!!ed} title={ed?.id ? 'Editar recuerdo' : 'Nuevo recuerdo'} onClose={() => setEd(null)}>{ed && <form className="form" onSubmit={async e => {
       e.preventDefault(); if (await act(api(ed.id ? `/memory/${ed.id}` : '/memory', ed.id ? 'PUT' : 'POST', body(ed)), 'Guardado')) setEd(null)
@@ -128,15 +134,23 @@ export function Memory() {
 
 interface Sys { top: { name: string; count: number; mb: number }[]; services: { name: string; label: string; status: string; start: string }[] }
 interface Dock { ok: boolean; error?: string; items: { name: string; image: string; status: string; running: boolean }[] }
+/** Una medida en grande con su estela: lo que ha hecho mientras JARVIS miraba. */
+function Trail({ i, label, value, text, unit }: { i: 0 | 1; label: string; value: number; text: string; unit: string }) {
+  const d = trail.length > 1 ? trail.map(t => t[i]) : [value, value], x = (k: number) => 300 - (d.length - 1 - k) * (300 / Math.max(11, d.length - 1)), y = (v: number) => 66 - v * .62, line = d.map((v, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)} ${y(v).toFixed(1)}`).join('')
+  return <div className={value > 90 ? 'hot' : ''}><p><span>{label}</span><b>{text}</b><small>{unit}</small></p>
+    <svg viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden><defs><linearGradient id={`estela${i}`} x1="0" x2="1" y1="0" y2="0"><stop offset="0" stopColor="var(--tono)" stopOpacity="0" /><stop offset="1" stopColor="var(--tono)" /></linearGradient></defs><path d={`${line}L300 70L${x(0).toFixed(1)} 70Z`} fill={`url(#estela${i})`} opacity=".16" /><path d={line} fill="none" stroke={`url(#estela${i})`} strokeWidth="2" vectorEffect="non-scaling-stroke" /></svg></div>
+}
 export function Systems() {
-  const m = useStore(s => s.metrics), node = useStore(s => s.node), online = useStore(s => s.link === 'online'), [d, setD] = useState<Sys | null>(null), [k, setK] = useState<Dock | null>(null), [f, setF] = useState(''), [load, setLoad] = useState(false)
-  const pull = useCallback(() => { setLoad(true); void act(api<Sys>('/system')).then(x => { if (x) setD(x); setLoad(false) }); void act(api<Dock>('/docker')).then(x => x && setK(x)) }, [])
+  const m = useStore(s => s.metrics), node = useStore(s => s.node), online = useStore(s => s.link === 'online'), [d, setD] = useState<Sys | null>(null), [k, setK] = useState<Dock | null>(null), [f, setF] = useState(''), [load, setLoad] = useState(false), [ck, setCk] = useState<{ name: string; state: 'ok' | 'half' | 'bad'; text: string }[] | null>(null)
+  const pull = useCallback(() => { setLoad(true); void act(api<NonNullable<typeof ck>>('/checks')).then(x => x && setCk(x)); void act(api<Sys>('/system')).then(x => { if (x) setD(x); setLoad(false) }); void act(api<Dock>('/docker')).then(x => x && setK(x)) }, [])
   useEffect(() => { if (online) pull() }, [online, pull])
   const ctl = (text: string) => act(ask(text), 'Encargado. Mira el Centro de mando.')
   const svc = d?.services.filter(s => (s.label + s.name).toLowerCase().includes(f.toLowerCase())) ?? []
   return <Page title="Sistemas" side={<Btn disabled={load || !online} onClick={pull}><RefreshCw size={18} />Actualizar</Btn>}>
     <div className="cols">
-      <Panel title={node?.name ?? 'Tu PC'} side={m && <span className="tag">Encendido {Math.floor(m.uptime / 86400)} d {Math.floor(m.uptime / 3600) % 24} h</span>}>{m ? <><Meter label="CPU" value={m.cpu} /><Meter label="RAM" value={m.ram} text={`${m.ram_used.toLocaleString('es-ES')} de ${m.ram_total.toLocaleString('es-ES')} GB`} />{m.disks.map(x => <Meter key={x.device} label={`Disco ${x.device.slice(0, 2)}`} value={x.pct} text={`${x.free} GB libres`} />)}{m.battery != null && <Meter label={m.plugged ? 'Batería, cargando' : 'Batería'} value={Math.min(90, m.battery)} text={`${Math.round(m.battery)} %`} />}</> : <Empty>Sin datos: tu PC no está disponible.</Empty>}</Panel>
+      {m && <section className="pulso" aria-label="CPU y memoria"><Trail i={0} label="CPU" value={m.cpu} text={`${Math.round(m.cpu)}`} unit="%" /><Trail i={1} label="RAM" value={m.ram} text={m.ram_used.toLocaleString('es-ES')} unit={`de ${m.ram_total.toLocaleString('es-ES')} GB`} /></section>}
+      <Panel title={node?.name ?? 'Tu PC'} side={m && <span className="tag">Encendido {Math.floor(m.uptime / 86400)} d {Math.floor(m.uptime / 3600) % 24} h</span>}>{m ? <>{m.disks.map(x => <Meter key={x.device} label={`Disco ${x.device.slice(0, 2)}`} value={x.pct} text={`${x.free} GB libres`} />)}{m.battery != null && <Meter label={m.plugged ? 'Batería, cargando' : 'Batería'} value={Math.min(90, m.battery)} text={`${Math.round(m.battery)} %`} />}</> : <Empty>Sin datos: tu PC no está disponible.</Empty>}</Panel>
+      <Panel title="Estado de JARVIS">{ck?.map(c => <div className={`chk ${c.state}`} key={c.name}><i /><span><b>{c.name}</b><small>{c.text}</small></span></div>)}{!ck && <Empty>{online ? 'Comprobando…' : 'Sin datos.'}</Empty>}</Panel>
       <Panel title="Memoria por programa">{d ? <div style={{ paddingTop: 10 }}><Show v={{ type: 'bars', unit: 'MB', items: d.top.map(t => ({ label: t.name, value: t.mb })) }} /></div> : <Empty>{online ? 'Leyendo procesos…' : 'Sin datos.'}</Empty>}</Panel>
       <Panel title="Docker">{k?.items.map(c => <div className="row" key={c.name}><span><b>{c.name}</b><small>{c.image}. {c.status}</small></span><Btn onClick={() => ctl(`@system Haz ${c.running ? 'stop' : 'start'} del contenedor ${c.name}`)}>{c.running ? 'Parar' : 'Iniciar'}</Btn></div>)}{!k?.items.length && <Empty>{!k ? 'Consultando Docker…' : k.ok ? 'No hay contenedores.' : k.error}</Empty>}</Panel>
       <Panel title="Servicios de Windows" side={d && <span className="tag">{d.services.filter(s => s.status === 'running').length} en marcha</span>}><input type="search" value={f} onChange={e => setF(e.target.value)} placeholder="Filtrar servicios" aria-label="Filtrar servicios" style={{ margin: '8px 0' }} /><div style={{ maxHeight: 420, overflow: 'auto' }}>{svc.slice(0, 80).map(s => <div className="row" key={s.name}><span>{s.label}<small>{s.name}</small></span><span className={`tag ${s.status === 'running' ? 'good' : ''}`}>{s.status === 'running' ? 'En marcha' : s.status === 'stopped' ? 'Parado' : s.status}</span></div>)}{d && !svc.length && <Empty>Ningún servicio coincide.</Empty>}</div></Panel>

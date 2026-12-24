@@ -123,6 +123,8 @@ function forget() {
 
 // --- Conexión en directo ----------------------------------------------------------
 
+/** Los últimos minutos de CPU y RAM, para dibujar cómo van y no solo cómo están. */
+export const trail: [number, number][] = []
 let sock: WebSocket | null = null, retry = 0, timer = 0, pulse = 0
 let onNotice: (n: Notice) => void = () => {}
 type Ear = 'hush' | 'off'
@@ -164,7 +166,7 @@ function apply({ type, seq, data }: Ev) {
   const s = state, p: Partial<State> = seq ? { seq } : {}
   switch (type) {
     case 'hello': if (data.resync) void api<Partial<State>>('/state').then(x => set(x)).catch(() => {}); break
-    case 'metrics': p.metrics = data; break
+    case 'metrics': p.metrics = data; trail.push([data.cpu, data.ram]); if (trail.length > 120) trail.shift(); break
     case 'message': {
       const l = s.messages[data.conversation_id]
       if (l) p.messages = { ...s.messages, [data.conversation_id]: l.some(m => m.id === data.id) ? l.map(m => m.id === data.id ? data : m) : [...l, data] }

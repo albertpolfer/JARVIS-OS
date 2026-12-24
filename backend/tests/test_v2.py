@@ -418,3 +418,28 @@ def test_mirar_el_registro_no_pregunta_y_escribir_si():
     assert j(look).do == gate.ALLOW
     for c in (f"Set-ItemProperty '{key}' -Name x -Value 1", f"New-Item '{key}\\x'", f"$o = New-Object -ComObject WScript.Shell; $o.RegWrite('{key}', 1)", f"sp '{key}' x 1"):
         assert j(c).level == gate.ALWAYS and j(c).do == gate.ASK, c
+
+
+def test_memory_map(api):
+    """El mapa coloca juntos los recuerdos parecidos y no se rompe con pocos."""
+    import numpy as np
+    from sqlalchemy import delete
+
+    from jarvis import db, meaning, memory
+    with db.session() as s:
+        s.execute(delete(db.MemoryVector))
+    assert api.get("/api/memory/map").json() == {"points": {}, "links": []}
+    rng, ids = np.random.default_rng(0), []
+    for g in range(2):
+        c = rng.normal(size=384)
+        for n in range(4):
+            v = c + rng.normal(size=384) * .3
+            m = memory.save(title=f"Mapa {g} {n}", body="x", kind="personal")
+            ids.append(m["id"])
+            with db.session() as s:
+                s.merge(db.MemoryVector(memory_id=m["id"], stamp="x", vec=(v / np.linalg.norm(v)).astype(np.float32).tobytes()))
+    r = meaning.chart()
+    assert set(r["points"]) == set(ids) and all(abs(c) <= 1 for p in r["points"].values() for c in p)
+    assert all(ids.index(a) // 4 == ids.index(b) // 4 for a, b in r["links"])
+    for i in ids:
+        memory.delete(i)

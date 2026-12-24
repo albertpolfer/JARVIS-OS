@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from . import __version__, auth, config, crew, db, digest, door, events, improve, live, memory, mind, notify, orchestrator, providers, psast, recall, scheduler, sound, tools, vault_sync, voice
+from . import __version__, auth, checks, config, crew, db, digest, door, events, improve, live, meaning, memory, mind, notify, orchestrator, providers, psast, recall, scheduler, sound, tools, vault_sync, voice
 from .agents import AGENTS
 from .providers import claude, local
 from .tools import desktop, files, system
@@ -518,6 +518,11 @@ def memory_list(q: str = "", kind: str | None = None, project_id: str | None = N
     return memory.search(q[:200], kind or None, project_id, limit=200, confirmed_only=False)
 
 
+@app.get("/api/memory/map")
+def memory_map(_=D):
+    return meaning.chart()
+
+
 @app.get("/api/memory/export")
 def memory_export(_=D):
     return JSONResponse(memory.search(limit=100000, confirmed_only=False), headers={"Content-Disposition": "attachment; filename=memoria-jarvis.json"})
@@ -597,6 +602,11 @@ async def schedule_del(id_: str, _=D):
 async def system_view(_=D):
     top, services = await asyncio.gather(asyncio.to_thread(system.top, "memory", 12), asyncio.to_thread(system.service_list))
     return {"top": top, "services": services}
+
+
+@app.get("/api/checks")
+async def checks_view(_=D):
+    return await checks.report()
 
 
 @app.get("/api/docker")

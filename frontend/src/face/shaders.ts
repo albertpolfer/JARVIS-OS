@@ -127,4 +127,4 @@ precision mediump float; in vec2 u; uniform sampler2D uTex; uniform vec2 uD; out
 void main(){ vec4 c=texture(uTex,u)*.227; c+=(texture(uTex,u+uD*1.385)+texture(uTex,u-uD*1.385))*.316; c+=(texture(uTex,u+uD*3.231)+texture(uTex,u-uD*3.231))*.070; o=c; }`
 export const MIX_F = `#version 300 es
 precision highp float; in vec2 u; uniform sampler2D uTex,uGlow,uWide; uniform float uG; out vec4 o;
-void main(){ vec4 c=texture(uTex,u); vec3 g=texture(uGlow,u).rgb*uG+texture(uWide,u).rgb*uG*1.1; vec3 x=c.rgb+g; x=1.-exp(-x*1.45); float a=max(c.a,max(x.r,max(x.g,x.b))); o=vec4(x,clamp(a,0.,1.)); }`
+void main(){ vec4 c=texture(uTex,u); vec3 g=texture(uGlow,u).rgb*uG+texture(uWide,u).rgb*uG*1.1; g*=1.-smoothstep(.66,.98,length(u-.5)*2.); vec3 x=c.rgb+g; x=1.-exp(-x*1.45); float a=max(c.a,max(x.r,max(x.g,x.b))); o=vec4(x,clamp(a,0.,1.)); }`

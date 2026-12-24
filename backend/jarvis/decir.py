@@ -79,6 +79,7 @@ def spell(text):
     """Cifras, horas, fechas y siglas en palabras. Vale para cualquier voz."""
     t = re.sub(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b", lambda m: f"{number(int(m[1])) if m[1] not in ('1', '01') else 'uno'} de {_MES[int(m[2]) - 1]}" + (f" de {number(int(m[3]))}" if m[3] else "") if 1 <= int(m[2]) <= 12 and 1 <= int(m[1]) <= 31 else m[0], text)
     t = re.sub(r"\b(\d{1,2}):(\d{2})(?::\d{2})?(?: ?h(?:oras)?\b)?", _time, t)
+    t = re.sub(r"\b(la) 1\b(?![.,:]\d)", r"\1 una", t, flags=re.I)
     t = re.sub(r"(?<=\d)[-–](?=\d)", " a ", t)
     t = re.sub(r"(?<![\w.,])-(?=\d)", "menos ", t)
     t = re.sub(r"\b1[.ªº]?[ªº]\b", "primero", t)

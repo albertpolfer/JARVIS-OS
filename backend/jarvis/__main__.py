@@ -28,8 +28,8 @@ def serve():
             pid.unlink()
 
 
-def backup(dest, keep=14):
-    """Copia coherente aunque JARVIS esté en marcha. No incluye modelos, sesiones de Azure ni claves de avisos."""
+def backup(dest, keep=14, work=True):
+    """Copia coherente aunque JARVIS esté en marcha. `work`: también los archivos de workspace, que pueden pesar mucho. No incluye modelos, sesiones de Azure ni claves de avisos."""
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     out, tmp = dest / f"jarvis-{datetime.now():%Y%m%d-%H%M%S}.zip", config.DATA / "backup.tmp.db"
@@ -44,7 +44,7 @@ def backup(dest, keep=14):
         raise SystemExit("La base de datos no ha pasado la comprobación. No hago la copia.")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(tmp, "jarvis.db")
-        for d in (config.MEMORY_DIR, config.WORKSPACE, config.SCRIPTS):
+        for d in (config.MEMORY_DIR, config.SCRIPTS, *([config.WORKSPACE] if work else [])):
             for f in d.rglob("*"):
                 if f.is_file():
                     z.write(f, f.relative_to(config.DATA))
@@ -98,7 +98,7 @@ def natural_voice():
     from . import voice
     if voice.natural() or not voice._has("pocket_tts"):
         return
-    print("Descargando la voz natural (unos 400 MB)…", flush=True)
+    print("Descargando la voz natural (unos 270 MB)…", flush=True)
     voice.POCKET.mkdir(parents=True, exist_ok=True)
     voice.pocket_env(offline=False)
     try:
