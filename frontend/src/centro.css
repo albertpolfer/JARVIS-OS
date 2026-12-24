@@ -50,7 +50,7 @@ main { padding: 14px clamp(18px, 3vw, 54px) 34px 12px; scrollbar-gutter: stable;
 .ini-orden .btn { position: absolute; right: 6px; min-width: 40px; min-height: 40px; padding: 0; border-radius: 50%; background: var(--velo2); color: var(--ice) } .ini-orden .btn-main, .ini-orden .btn.on { background: var(--tono); color: #04101c }
 
 /* --- El resto de vistas, con el mismo idioma --- */
-.view { max-width: 1320px } .fixed-view > .view, .escena-view > .view { max-width: none }
+.view { max-width: 1700px; margin-inline: auto } .fixed-view > .view, .escena-view > .view { max-width: none; margin: 0 }
 .app h1 { font-size: clamp(28px, 2.7vw, 40px); font-weight: 250; letter-spacing: -.01em }
 .page { max-width: none; gap: 34px } .cols { gap: 44px clamp(34px, 4.5vw, 80px) }
 .panel { gap: 2px } .panel-h { border: 0; min-height: 38px; margin-bottom: 6px } .panel-h h2 { font-size: 19px; font-weight: 400; color: var(--ice) }

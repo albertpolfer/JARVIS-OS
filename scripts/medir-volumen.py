@@ -42,12 +42,12 @@ def raw(name):
         yield [c.detach().cpu().numpy().reshape(-1).astype(np.float32) for c in model.generate_audio_stream(state, decir.plainly(voice.plain(t)))], model.sample_rate
 
 
-def treat(takes, name, **k):
+def treat(takes, name, whole=False, **k):
     level = type("L", (sound.Level,), k)
     keep, sound.Level = sound.Level, level
     try:
         sound._usual.clear()
-        return [np.concatenate(list(sound.flow(iter(c), name, r, r))) for c, r in takes]
+        return [np.concatenate(list(sound.flow(iter(c), name, r, r, whole=whole))) for c, r in takes]
     finally:
         sound.Level = keep
 
@@ -67,6 +67,7 @@ if __name__ == "__main__":
         for trust in (2, 4, 1000):
             for speed in (8,):
                 show(f"confianza {trust} s, {speed} dB/s", treat(takes, name, TRUST=trust, SPEED=speed))
+        show("entera (desde la 2.ª frase)", treat(takes, name, whole=True))
         out[name] = [[int(round(float(x))) for x in db(frames(np.concatenate(c), r))] for c, _ in takes[:12]]
     print("\nTrazas de la primera pasada (dB cada 40 ms):")
     for k, v in out.items():
