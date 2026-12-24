@@ -28,7 +28,7 @@ def test_salen_todas_con_sus_enlaces(vault):
 def test_se_lee_sin_cabecera_ni_claves_y_nada_de_fuera(vault):
     n = recall.note("02 - Clientes/Notaría Pérez.md")
     assert n["text"].startswith("# Notaría") and "Zx9!" not in n["text"]
-    for x in ("../fuera.md", str(vault.parent / "fuera.md"), "02 - Clientes/hoja.txt", ".claude-code/chat.md", "12 - Memoria JARVIS/Personal.md", "no.md", ""):
+    for x in ("../fuera.md", str(vault.parent / "fuera.md"), "02 - Clientes/hoja.txt", ".claude-code/chat.md", "12 - Memoria JARVIS/Personal.md", "no.md", "a\0.md", ""):
         assert recall.note(x) is None, x
 
 

@@ -151,7 +151,7 @@ def notes():
 
 def note(rel):
     """Una nota entera. Solo de las que salen en la lista: ni otras carpetas del PC ni las que no se enseñan."""
-    v = _vault()
+    v = _vault() if "\0" not in rel else None
     p = (v / rel).resolve() if v else None
     if not p or p.suffix.lower() != ".md" or not p.is_relative_to(v.resolve()) or SKIP & set(p.relative_to(v.resolve()).parts) or not p.is_file():
         return None
