@@ -79,7 +79,7 @@ def split(buf, first, flows=False):
     `flows`: la voz suena mientras se genera. No gana nada partiendo por las comas, y cada corte se oye: cada trozo lleva su propia entonación."""
     m = next((m for m in re.finditer(r"[.!?…]+[»\")]*(?=\s)|\n+" if flows else r"[.!?…:]+[»\")]*(?=\s)|\n+", buf) if not ABBR.search(buf[:m.end()])), None)
     if flows:
-        if not m or m.end() > 180:      # una frase larguísima sí se parte, pero nunca dejando «señor» o «como mínimo» solos
+        if (m.end() if m else len(buf)) > 180:      # mientras llega el texto se espera al punto; una frase larguísima sí se parte, pero nunca dejando «señor» o «como mínimo» solos
             c = next((c for c in re.finditer(r"[,;:](?=\s)", buf) if c.end() > 80 and re.match(r"\s[^,;:.!?…]{22}", buf[c.end():])), None)
             m = c if c and (not m or c.end() < m.end()) else m
         return (buf[:m.end()], buf[m.end():]) if m else (None, buf)
@@ -719,7 +719,7 @@ class Talk:
 
     async def _slow(self, turn):
         """Si la respuesta tarda, una muletilla: el silencio parece que no ha oído."""
-        await asyncio.sleep(2.8)        # casi todas las respuestas llegan antes: con 2 s se pisaba con ellas
+        await asyncio.sleep(2.4)        # casi todas las respuestas llegan antes: con 2 s se pisaba con ellas, y con 3 el silencio ya se hace largo
         if turn is self.turn and not self.sent and self.tts.empty():
             turn.say(voice.pick(voice.THINK))
 
