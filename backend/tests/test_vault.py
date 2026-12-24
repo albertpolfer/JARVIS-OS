@@ -64,7 +64,9 @@ def test_la_memoria_se_copia_al_vault_sin_secretos_ni_lo_reservado(api, tmp_path
     db.set_setting("cloud_private", False)
     vault_sync.export(tmp_path)
     d = tmp_path / vault_sync.FOLDER
-    assert not (d / "Personal.md").exists() and "Solo, sin azúcar." in (d / "Preferencias.md").read_text(encoding="utf-8")
+    todo = "".join(f.read_text(encoding="utf-8") for f in d.glob("*.md"))      # otras pruebas dejan recuerdos suyos en la misma base
+    assert not any(x in todo for x in ("Esto no sale del PC.", "Reservado", "Temporal", "De paso", "Sin confirmar", "Propuesto"))
+    assert "Solo, sin azúcar." in (d / "Preferencias.md").read_text(encoding="utf-8")
     before = (d / "Preferencias.md").stat().st_mtime_ns
     vault_sync.export(tmp_path)
     assert (d / "Preferencias.md").stat().st_mtime_ns == before       # sin cambios no se reescribe, y Git no ve nada nuevo
