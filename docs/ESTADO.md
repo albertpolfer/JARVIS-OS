@@ -29,7 +29,7 @@ Versión 2.1, a 24/12/2026. PC de casa: Windows 11, i5-12400F, 32 GB, GTX 1660 T
 
 - **Micrófono de casa:** llega muy flojo aunque Windows lo tiene al máximo. JARVIS lo compensa, pero de cerca acierta más.
 - **Con el micrófono apagado** no puede oír «vuelve a escuchar»: se enciende con el botón, con Ctrl+Alt+J o escribiéndole.
-- **Volumen:** la primera frase de cada respuesta sale según se genera y puede variar unos 4 dB (Marius, bastante más); las siguientes se preparan enteras mientras suena la anterior y salen igualadas.
+- **Volumen:** desde la segunda frase de cada respuesta varía menos de 1 dB. La primera sale según se genera, en unos 0,15 s, y alguna vez queda hasta 5 dB más floja o más fuerte.
 - **Voces:** están medidas, no escuchadas por una persona: cuál suena mejor lo dices tú en Ajustes > Voz.
 - **Modelo local:** la conexión con LM Studio y Ollama está hecha, pero en ese PC no hay ningún modelo descargado.
 - **Deshacer** cubre archivos. No deshace correos enviados, instalaciones ni ajustes de Windows.

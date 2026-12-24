@@ -12,7 +12,7 @@ _usual: dict = {}               # nivel habitual de cada voz, en dB
 class Level:
     """Mantiene la voz al mismo volumen. Cada voz tiene su nivel habitual, que se aprende: las frases empiezan con él, sin esperar,
     y lo que se va oyendo de la frase pesa cada vez más. Fiarse solo del principio engaña: una palabra fuerte hundía el resto. Nunca satura."""
-    TRUST, WINDOW, SPEED, AHEAD = 4.0, 3.0, 8, .3       # segundos que vale lo aprendido, memoria de la frase, dB por segundo y espera si la voz es nueva
+    TRUST, WINDOW, SPEED, AHEAD = 2.0, 3.0, 8, .3       # segundos que vale lo aprendido, memoria de la frase, dB por segundo y espera si la voz es nueva
 
     def __init__(self, voice, rate, whole=False):
         self.voice, self.rate, self.whole, self.gain, self.held = voice, rate, whole, None, []
