@@ -14,7 +14,7 @@ export const useVoice = () => useSyncExternalStore(f => { subs.add(f); return ()
 export const level = { value: 0, spectrum: new Float32Array(48), source: 'none' as 'none' | 'mic' | 'out' }
 
 let ctx: AudioContext | null = null, out: GainNode | null = null, raf = 0
-let ws: WebSocket | null = null, stream: MediaStream | null = null, nodes: AudioNode[] = [], lock: { release(): Promise<void> } | null = null
+let ws: WebSocket | null = null, stream: MediaStream | null = null, nodes: AudioNode[] = [], far: AudioNode | null = null, lock: { release(): Promise<void> } | null = null
 let playing = new Set<AudioBufferSourceNode>(), at = 0, gen = 0, chain = Promise.resolve()
 
 /** iOS solo deja sonar audio si el contexto se abre dentro de un toque. */
@@ -100,8 +100,8 @@ export async function start(call: Call = { mode: 'talk', text: '' }) {
       .catch(() => { throw new Error('El micrófono no tiene permiso. Actívalo para JARVIS y vuelve a probar.') }).finally(() => clearTimeout(ask))
     put({ doing: '', mic: true })
     await ctx!.audioWorklet.addModule('/mic-worklet.js')
-    const src = ctx!.createMediaStreamSource(stream), mic = new AudioWorkletNode(ctx!, 'mic', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' })
-    src.connect(mic); nodes = [src, mic]; meter(src)
+    const src = ctx!.createMediaStreamSource(stream), mic = new AudioWorkletNode(ctx!, 'mic', { numberOfInputs: 2, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit', processorOptions: { eco: true } })
+    src.connect(mic); out!.connect(mic, 0, 1); nodes = [src, mic]; far = mic; meter(src)        // lo que suena por el altavoz va con el micrófono: el servicio lo resta
     const w = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/voice`)
     w.binaryType = 'arraybuffer'; gen = 0
     // Lo que se diga mientras se conecta no se pierde: se guardan hasta 8 segundos.
@@ -175,6 +175,7 @@ export async function record(onLevel: (v: number) => void): Promise<string> {
 function mute() {
   stream?.getTracks().forEach(t => t.stop()); stream = null
   nodes.forEach(n => n.disconnect()); nodes = []
+  if (far) { try { out?.disconnect(far) } catch { /* ya suelto */ } far = null }
   if (live.phase !== 'idle') put({ mic: false })
 }
 export function stop() {

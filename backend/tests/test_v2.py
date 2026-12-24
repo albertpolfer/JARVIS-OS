@@ -488,3 +488,10 @@ def test_calls_a_specialist_by_name(api, slow):
         assert wait(api, t["id"])["status"] == "completed"
         with db.session() as s:
             assert s.get(db.Job, t["id"]).role == role and not s.get(db.Task, t["id"]).prompt.startswith("@")
+
+
+def test_tope_de_palabras_salvo_que_pida_mas():
+    from jarvis import mind, router
+    pide = lambda t: bool(mind.LONG.search(router.norm(t)))
+    assert pide("Explícamelo con detalle") and pide("léeme el correo") and pide("cuéntame un cuento")
+    assert not pide("¿qué es más caro, el gas o la bomba de calor?") and not pide("explícame cómo funciona")

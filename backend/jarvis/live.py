@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import crew, db, events, improve, initiative, mind, orchestrator, proc, quien, router, sound, tools, voice, work
 from .door import Free
+from .eco import LEARNT, Eco
 from .providers import SWITCH, ProviderError
 from .tools import REGISTRY, ToolError
 
@@ -138,6 +139,7 @@ class Turn:
 
 
 class Talk:
+    eco, mine, sure = None, False, False     # quita el altavoz del micrófono; en la frase que se oye, ¿ha hablado alguien por encima?
     over = False        # lo que se está oyendo empezó mientras JARVIS hablaba
 
     def __init__(self, sock, device, conversation_id=None, mode="talk", text="", rate=0):
@@ -411,14 +413,22 @@ class Talk:
         x = np.frombuffer(raw[:voice.CHUNK * 2], np.int16)
         if len(x) != voice.CHUNK or self.deaf:
             return
+        if len(raw) == voice.CHUNK * 4:       # la segunda mitad es lo que sonaba por el altavoz
+            self.eco = self.eco or Eco(self.device and self.device.id)
+            x = self.eco(x, np.frombuffer(raw[voice.CHUNK * 2:], np.int16))
+            self.mine = self.mine or self.eco.near
         got = await asyncio.get_running_loop().run_in_executor(self.pool, self.ear.feed, x)
         for kind, text in got:
             said = " ".join(self.sent[-4:])
             if kind == "speech":
-                self.over = self.playing
+                self.over, self.mine, self.sure = self.playing, False, bool(self.eco and self.eco.known >= LEARNT)
             # Una frase que empezó mientras él hablaba puede cerrarse cuando ya ha callado: sigue pudiendo ser su eco.
             # Lo que empieza después es de Albert, aunque repita sus palabras («¿gas o bomba?» «Gas»). A medio oír basta la mitad: llega roto.
-            if kind != "speech" and (self.playing or self.over) and echo(text, said, 0.5 if kind == "partial" else 0.56):
+            mine = echo(text, said, 0.5 if kind == "partial" else 0.56)
+            if self.sure:        # se sabe qué está sonando: manda la fuerza con que llega, no solo las palabras. «Espera» vale aunque él acabe de decir «se espera lluvia»
+                near = self.mine if kind == "final" else self.eco.near
+                mine = not near or mine and not (HUSH.match(router.norm(text)) or voice.order(text))
+            if kind != "speech" and (self.playing or self.over) and mine:
                 if kind == "final" and self.ducked:     # era yo mismo por el altavoz: el volumen vuelve a su sitio
                     self.ducked = False
                     await self.send("duck", on=False)
