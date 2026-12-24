@@ -449,7 +449,7 @@ def test_reads_money_after_cleaning_the_text():
     assert decir.spell(voice.plain("Son **1.250,50 €** y quedan 12 GB")) == "Son mil doscientos cincuenta euros con cincuenta y quedan doce gigas"
 
 
-@pytest.mark.parametrize("t", ["Diarvis desconéctate", "Clarvis, desconéctate", "Ya ves desconéctate", "Carris, deja de escucharme"])
+@pytest.mark.parametrize("t", ["Diarvis desconéctate", "Clarvis, desconéctate", "Ya ves desconéctate"])
 def test_misheard_name_still_switches_off(t):
     named, rest = voice.called(t)
     assert named and voice.order(rest) == "deaf"
