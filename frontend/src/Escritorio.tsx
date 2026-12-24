@@ -24,7 +24,7 @@ const APPS = [['chrome', 'Chrome', Globe], ['outlook', 'Outlook', Mail], ['teams
 /** Un grupo de información que flota en la escena. No tiene caja: se agarra por el título y se coloca donde se quiera. */
 function Bloque({ id, title, side, pos, onPos, children, n = 0 }: { id: string; title: string; side?: ReactNode; pos: Pos; onPos: (id: string, x: number, y: number) => void; children: ReactNode; n?: number }) {
   const p = pos[id] ?? { x: 0, y: 0 }, grab = useDragControls()
-  return <motion.section layout="position" className="blo" aria-label={title} drag dragListener={false} dragControls={grab} dragMomentum={false} dragElastic={0.04} initial={{ opacity: 0, x: p.x, y: p.y + 14 }} animate={{ opacity: 1, x: p.x, y: p.y }} exit={{ opacity: 0 }} transition={{ type: 'spring', stiffness: 220, damping: 28, delay: n * .06 }}
+  return <motion.section layout="position" id={id} className="blo" aria-label={title} drag dragListener={false} dragControls={grab} dragMomentum={false} dragElastic={0.04} initial={{ opacity: 0, x: p.x, y: p.y + 14 }} animate={{ opacity: 1, x: p.x, y: p.y }} exit={{ opacity: 0 }} transition={{ type: 'spring', stiffness: 220, damping: 28, delay: n * .06 }}
     onDragEnd={(_, i) => onPos(id, p.x + i.offset.x, p.y + i.offset.y)}><header onPointerDown={e => { if (!(e.target as Element).closest('a,button')) grab.start(e) }}><h2>{title}</h2>{side}</header>{children}</motion.section>
 }
 

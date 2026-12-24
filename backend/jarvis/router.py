@@ -135,6 +135,9 @@ def match(text, now=None):
         n = now or datetime.now()
         return {"reply": f"Hoy es {['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][n.weekday()]}, {n.day} de {MONTHS[n.month - 1]}."}
 
+    if re.fullmatch(r"(?:dime |ensename |a ver )?(?:y )?(?:que (?:cosas )?(?:puedes|sabes) hacer(?: por mi)?|que (?:te |le )?puedo (?:pedir(?:te)?|decir(?:te)?|hacer contigo)|que (?:ordenes|comandos)(?: de voz)? (?:hay|tienes|entiendes)|ayuda|como funcionas)", t):
+        return use("core", "help.show")
+
     if m := re.match(r"(?:recuerdame|avisame|ponme un recordatorio|pon un recordatorio|recordatorio)\b[,:]?\s*(?:de |para )?", t):
         rest, when = parse_when(body[_offset(body, t) + m.end():], now)
         if not when:

@@ -631,7 +631,7 @@ class Talk:
                 self.notes.append(f"Albert: {text} / JARVIS: {hit['reply']}")
             elif hit:
                 orchestrator._set(row.id, agent=hit["agent"])
-                orchestrator.log(row.id, f"Entendido en local. Uso {hit['tool']}.", hit["agent"])
+                orchestrator.log(row.id, "Lo resuelvo aquí, sin gastar tu plan.", hit["agent"])
                 turn.used = True
                 r = await orchestrator.local(row, Free(), hit, turn)
                 private = bool(r and r.get("private"))

@@ -44,6 +44,7 @@ Esto se resuelve en el PC, al momento y sin gastar tu plan:
 - «Recuérdame mañana a las 9 llamar a Gerard», «apunta una tarea: revisar el contrato»
 - «Recuerda que…», «¿qué sabes de…?», «busca el archivo presupuesto»
 - «¿Cuánto es 12 por 12?», «abre calculadora»
+- «¿Qué puedes hacer?» te enseña ejemplos de todo
 
 Lo demás lo razona Claude: comparar, redactar, investigar con fuentes, trabajar en un proyecto.
 

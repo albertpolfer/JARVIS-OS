@@ -160,7 +160,7 @@ async def _work(t, scope):
     if hit:
         tool = REGISTRY[hit["tool"]]
         _set(t.id, agent=hit["agent"], execution=tool.execution)
-        log(t.id, f"Entendido en local. Uso {hit['tool']}.", hit["agent"])
+        log(t.id, "Lo resuelvo aquí, sin gastar tu plan.", hit["agent"])
         return await _call(t, scope, hit["agent"], hit["tool"], hit["args"]) or {"text": "De acuerdo, no lo hago."}
     maker, st = await pick()
     if not st["ready"]:

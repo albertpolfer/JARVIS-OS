@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import inspect
 import json
+import re
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -116,7 +117,7 @@ async def execute(name: str, raw: dict, *, agent="core", allowed=None, task_id=N
         audit(task_id, agent, name, dump, "error", e, ms())
         raise ToolError(str(e) or type(e).__name__) from e
     audit(task_id, agent, name, dump, "ok", "", ms())
-    events.emit("tool", {"task_id": task_id, "agent": agent, "tool": name, "ms": ms()})
+    events.emit("tool", {"task_id": task_id, "agent": agent, "tool": name, "text": re.split(r"[.:;(]", t.description)[0].strip(), "ms": ms()})
     r = r if isinstance(r, dict) else {"text": str(r)}
     r["private"] = t.private
     return r

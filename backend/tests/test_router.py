@@ -26,6 +26,7 @@ def test_reminders(text, title, when):
 
 
 @pytest.mark.parametrize("text,tool", [
+    ("¿Qué puedes hacer?", "help.show"), ("jarvis, ¿qué te puedo pedir?", "help.show"),
     ("Jarvis, ¿cómo va el PC?", "system.status"), ("qué procesos consumen más CPU", "system.processes"), ("abre la calculadora", "pc.open"), ("pon el volumen al 40", "pc.volume"), ("sube el volumen", "pc.volume"), ("volumen al cincuenta", "pc.volume"), ("pausa la música", "pc.media"), ("deshaz lo último", "work.undo"), ("deseas lo último", "work.undo"), ("con el volumen al ochenta y seis", "pc.volume"),
     ("recuerda que mi talla es la M", "memory.save"), ("apunta una tarea: comprar café para mañana", "todo.create"),
     ("errores de Windows", "powershell.query"),
@@ -36,7 +37,7 @@ def test_local(text, tool, monkeypatch):
     assert match(text, NOW)["tool"] == tool
 
 
-@pytest.mark.parametrize("text", ["explícame qué es un RAG", "abre el registro de Windows y borra todo", "redacta un correo para Gerard", "compara dos planes de Azure", "abre Excel y sube el volumen", "¿qué sabes sobre Gerard?", "investiga precios de Copilot", "abre la ventana que te dije ayer"])
+@pytest.mark.parametrize("text", ["ayuda a Gerard con el informe", "explícame qué es un RAG", "abre el registro de Windows y borra todo", "redacta un correo para Gerard", "compara dos planes de Azure", "abre Excel y sube el volumen", "¿qué sabes sobre Gerard?", "investiga precios de Copilot", "abre la ventana que te dije ayer"])
 def test_unsure_goes_to_claude(text):
     assert match(text, NOW) is None
 

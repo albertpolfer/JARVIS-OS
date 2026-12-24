@@ -192,7 +192,7 @@ function apply({ type, seq, data }: Ev) {
     case 'notification': if (data.level === 'warning' && !data.quiet) beat('preocupacion'); p.notifications = [data, ...s.notifications].slice(0, 50); onNotice(data); break
     case 'notifications.read': p.notifications = s.notifications.map(n => ({ ...n, read: true })); break
     case 'memory': case 'memory.deleted': p.memoryRev = s.memoryRev + 1; break
-    case 'tool': feed('herramienta', nice(String(data.tool)), data.task_id, data.ms); p.agents = s.agents.map(a => a.id === data.agent ? { ...a, runs: a.runs + 1, last: new Date().toISOString() } : a); break
+    case 'tool': feed('herramienta', String(data.text ?? nice(String(data.tool))), data.task_id, data.ms); p.agents = s.agents.map(a => a.id === data.agent ? { ...a, runs: a.runs + 1, last: new Date().toISOString() } : a); break
     case 'voice.wake': onCall(data); break
     case 'voice.hush': onEar('hush'); break
     case 'voice.off': onEar('off'); break
