@@ -495,3 +495,40 @@ def test_tope_de_palabras_salvo_que_pida_mas():
     pide = lambda t: bool(mind.LONG.search(router.norm(t)))
     assert pide("Explícamelo con detalle") and pide("léeme el correo") and pide("cuéntame un cuento")
     assert not pide("¿qué es más caro, el gas o la bomba de calor?") and not pide("explícame cómo funciona")
+
+
+def test_claude_lento_al_encender_no_se_da_por_caido(monkeypatch):
+    """Recién encendido el PC, Claude Code tardaba más de la cuenta y JARVIS lo daba por muerto cinco minutos."""
+    import asyncio
+    import time
+
+    from jarvis import proc, providers
+    from jarvis.providers import claude
+    monkeypatch.undo()
+    monkeypatch.setattr(claude, "executable", lambda: "claude")
+    monkeypatch.setattr(claude.db, "get_setting", lambda k: {"claude_enabled": True, "brain": "claude"}[k])
+    monkeypatch.setitem(claude._limited, "until", 0)
+    monkeypatch.setitem(claude._status, "value", None)
+    monkeypatch.setattr(claude, "_one", asyncio.Lock())
+    calls = []
+
+    async def run(argv, **k):
+        calls.append(1)
+        await asyncio.sleep(.2)
+        if len(calls) == 1:
+            raise TimeoutError
+        return 0, '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}', ""
+    monkeypatch.setattr(proc, "run", run)
+
+    async def go():
+        assert (await providers.glance(.05))["state"] == "starting"
+        assert (await claude.status())["state"] == "error" and len(calls) == 1
+        claude._status["at"] = time.time() - 11
+        a, b = await asyncio.gather(claude.status(), claude.status())
+        assert a["ready"] and b["ready"] and len(calls) == 2
+        got = []
+        t = asyncio.create_task(providers.watch(got.append))
+        await asyncio.sleep(.05)
+        t.cancel()
+        assert got and got[0]["ready"]
+    asyncio.run(go())

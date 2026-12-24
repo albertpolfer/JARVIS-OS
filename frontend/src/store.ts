@@ -183,6 +183,7 @@ function apply({ type, seq, data }: Ev) {
     case 'plan.done': beat(data.ok === data.total ? 'orgullo' : 'preocupacion'); break
     case 'gesture': { const b = beatOf(String(data.name)); if (b) beat(b); break }
     case 'vault.sync': p.vault = data; break
+    case 'claude': p.claude = data as State['claude']; break
     case 'todo': p.todos = up(s.todos, data); break
     case 'todo.deleted': p.todos = out(s.todos, data.id); break
     case 'project': p.projects = up(s.projects, data); break

@@ -66,11 +66,13 @@ async def lifespan(app):
     pulse = loop.create_task(_pulse())
     tidy = loop.create_task(_tidy())
     news = loop.create_task(improve.announce())
+    brain = loop.create_task(providers.watch(lambda st: events.emit("claude", st, persist=False)))
     threading.Thread(target=_index, daemon=True, name="recall").start()
     yield
     pulse.cancel()
     tidy.cancel()
     news.cancel()
+    brain.cancel()
     await mind.drop()
     psast.stop()
     await asyncio.to_thread(voice.stop_wake, False)
@@ -211,7 +213,7 @@ async def state(d=D):
             "devices": [_device(x) for x in s.scalars(select(db.Device).where(db.Device.revoked.is_(False)))],
         }
     out.update(me=d.id, node={"name": socket.gethostname(), "os": f"{platform.system()} {platform.release()}", "version": __version__},
-               metrics=await asyncio.to_thread(system.metrics), claude=await providers.status(), voice=voice.status(), vault=vault_sync.last, agents=_agents(), settings=_settings())
+               metrics=await asyncio.to_thread(system.metrics), claude=await providers.glance(), voice=voice.status(), vault=vault_sync.last, agents=_agents(), settings=_settings())
     return out
 
 
