@@ -200,6 +200,18 @@ VITAL = re.compile(r"\b(?:lsass|csrss|winlogon|wininit|services|smss|svchost|MsM
 PLACES = re.compile(r"(?:\w:|\$env:(?:SystemDrive|SystemRoot|windir|ProgramFiles|ProgramData)\S*)?\\(?:Windows|Program Files(?: \(x86\))?|ProgramData|System32|\$Recycle)\b|\$env:(?:SystemRoot|windir|ProgramFiles|ProgramData)", re.I)
 
 
+REGISTRY = re.compile(r"\bHKLM\b", re.I)
+
+
+def _peeks(cmd):
+    """¿Solo consulta el registro del equipo? Mirar HKLM en un diagnóstico es normal; escribir ahí, no."""
+    d = psast.parse(cmd)
+    if not d or not REGISTRY.search(cmd):
+        return False
+    funcs = {f.lower() for f in d["funcs"] or []}
+    return not d["files"] and all(_looks(c, funcs) or (c["name"] or "").lower() == "new-object" for c in d["cmds"] or []) and not any(not c["name"] or c["name"].lower() != "createupdatesearcher" and re.search(r"set|delete|create|write|install|invoke|remove|rename|open", c["name"], re.I) for c in d["calls"] or [])
+
+
 def _free(cmd, what, trusted, tainted, installs):
     """Autonomía alta: None si va sin preguntar, o la pregunta."""
     if OUTSIDE.search(cmd):
@@ -246,7 +258,7 @@ def _shell(a, cwd, granted, trusted, high=False, tainted=False, installs="proyec
     what = " ".join(str(a.get("description") or "").split())[:140].rstrip(".")
     if not what:
         return Verdict(DENY, "Falta el parámetro description. Repite la orden y explica ahí a Albert, en castellano y en pocas palabras, qué va a cambiar. Para crear o editar archivos de texto usa Write o Edit.")
-    if HEAVY.search(cmd):
+    if HEAVY.search(REGISTRY.sub(" ", cmd) if high and _peeks(cmd) else cmd):
         return Verdict(ASK, f"Esto necesita que lo mires: {what or 'una orden delicada'}. Confírmalo en la pantalla.", ALWAYS)
     if trusted and not re.search(r"\.\.[\\/]\.\.", cmd) and devwork(cmd) and not (high and DEPS.search(cmd) and installs == "preguntar"):
         return OK

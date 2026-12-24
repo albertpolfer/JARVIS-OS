@@ -406,3 +406,15 @@ def test_varios_encargos_se_reparten_y_la_cabecera_no_se_cuela():
     out = [x for c in ("[tex", "to jueves 24/12", "/2026 12:10] [iron", "ia] Hola [1] ", "señor") for x in g.feed(c)] + g.feed("", last=True)
     assert "".join(v for k, v in out if k == "text") == "Hola [1] señor" and ("gesture", "ironia") in out
     assert persona.strip("[texto] Vale") == "Vale"
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="usa el analizador de PowerShell")
+def test_mirar_el_registro_no_pregunta_y_escribir_si():
+    from jarvis import gate
+    def j(c):
+        return gate.judge("PowerShell", {"command": c, "description": "Mirar el equipo"}, cwd=".", high=True)
+    key = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate"
+    look = f"Get-HotFix | Select-Object -First 5; $s = New-Object -ComObject Microsoft.Update.Session; $r = $s.CreateUpdateSearcher(); Test-Path '{key}'"
+    assert j(look).do == gate.ALLOW
+    for c in (f"Set-ItemProperty '{key}' -Name x -Value 1", f"New-Item '{key}\\x'", f"$o = New-Object -ComObject WScript.Shell; $o.RegWrite('{key}', 1)", f"sp '{key}' x 1"):
+        assert j(c).level == gate.ALWAYS and j(c).do == gate.ASK, c
