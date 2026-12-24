@@ -350,10 +350,10 @@ def speak(text, steps=8) -> bytes:
 
 
 # Para contestar al instante a su nombre. Se sintetizan al arrancar y no se repite la última.
-HELLO = ("¿Sí?", "Dime.", "Aquí estoy.", "Usted dirá.", "Soy todo oídos.", "¿Qué se te ha ocurrido?", "A tu disposición.", "Presente.")
-READY = ("Te escucho. Habla con calma.", "Venga, charlemos.", "Conversación abierta. Cuando quieras.", "Aquí me tienes, sin prisa.")
-THINK = ("A ver…", "Déjame ver…", "Un segundo…", "Mmm…", "Voy…")
-OFF = ("Dejo de escuchar. Para volver, tendrás que pulsar el micrófono.", "Micrófono apagado. Si me echas de menos, el botón sigue ahí.")
+HELLO = ("¿Sí?", "Adelante.", "Aquí estoy.", "Usted dirá.", "Soy todo oídos.", "¿Qué tenemos hoy?", "A la orden.", "Presente.")
+READY = ("Soy todo oídos. Con calma.", "Venga, charlemos.", "Conversación abierta. Sin prisa.", "Aquí estoy, y no tengo otra cosa que hacer.")
+THINK = ("A ver…", "Veamos…", "Un segundo…", "Mmm…", "Voy…")
+OFF = ("Dejo de escuchar. Para volver, hay que pulsar el micrófono.", "Micrófono apagado. El botón sigue ahí, por si hago falta.")
 CANNED = (*HELLO, *READY, *THINK, *OFF)
 _last: dict = {}
 
